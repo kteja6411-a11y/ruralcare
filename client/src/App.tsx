@@ -12,9 +12,11 @@ import { MedicinesPage } from './pages/MedicinesPage';
 import { MyConsultationsPage } from './pages/MyConsultationsPage';
 import { MyOrdersPage } from './pages/MyOrdersPage';
 import { OrderDetailPage } from './pages/OrderDetailPage';
+import { PharmacistDashboardPage } from './pages/PharmacistDashboardPage';
 import { PrescribePage } from './pages/PrescribePage';
 import { PrescriptionPage } from './pages/PrescriptionPage';
 import { PreConsultSafetyPage } from './pages/PreConsultSafetyPage';
+import { RiderDashboardPage } from './pages/RiderDashboardPage';
 import { UpcomingPhasePage } from './pages/UpcomingPhasePage';
 
 export default function App() {
@@ -29,6 +31,8 @@ export default function App() {
         <Route path="/consultations/:id/prescribe" element={<PrescribePage />} />
         <Route path="/prescriptions/:id" element={<PrescriptionPage />} />
         <Route path="/doctor" element={<DoctorDashboardPage />} />
+        <Route path="/pharmacist" element={<PharmacistDashboardPage />} />
+        <Route path="/rider" element={<RiderDashboardPage />} />
         <Route path="/medicines" element={<MedicinesPage />} />
         <Route path="/cart" element={<CartCheckoutPage />} />
         <Route path="/orders" element={<MyOrdersPage />} />

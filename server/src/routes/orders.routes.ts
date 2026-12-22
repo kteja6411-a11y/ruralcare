@@ -33,6 +33,11 @@ const createOrderSchema = z.object({
   deliveryPhone: z.string().trim().regex(/^\+?[0-9]{10,15}$/, 'Valid delivery phone required')
 });
 
+const subDecisionSchema = z.object({
+  orderItemId: z.string().uuid(),
+  decision: z.enum(['ACCEPT', 'DECLINE'])
+});
+
 ordersRouter.post('/', requireRole('patient'), async (req, res, next) => {
   const parsed = createOrderSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -80,7 +85,7 @@ ordersRouter.post('/', requireRole('patient'), async (req, res, next) => {
       }
     }
 
-    // 3. Verify optional in-app prescription ownership
+    // 3. Verify optional in-app prescription ownership and ensure it is not superseded
     if (d.prescriptionId) {
       const rxRes = await client.query<{ patient_user_id: string; is_latest: boolean }>(
         'SELECT patient_user_id, is_latest FROM prescriptions WHERE id = $1',
@@ -94,6 +99,13 @@ ordersRouter.post('/', requireRole('patient'), async (req, res, next) => {
       if (rxRes.rows[0].patient_user_id !== req.user!.id) {
         await client.query('ROLLBACK');
         res.status(403).json({ error: 'Forbidden: cannot order using another patient prescription' });
+        return;
+      }
+      if (!rxRes.rows[0].is_latest) {
+        await client.query('ROLLBACK');
+        res.status(409).json({
+          error: 'Cannot place an order from a superseded prescription. Please open the latest version.'
+        });
         return;
       }
     }
@@ -138,7 +150,6 @@ ordersRouter.post('/', requireRole('patient'), async (req, res, next) => {
     );
     const medMap = new Map(medsRes.rows.map((m) => [m.id, m]));
 
-    // Consolidate duplicate medicineIds if sent
     const qtyByMed = new Map<string, number>();
     for (const item of d.items) {
       qtyByMed.set(item.medicineId, (qtyByMed.get(item.medicineId) ?? 0) + item.quantity);
@@ -288,7 +299,7 @@ ordersRouter.get('/', requireRole('patient'), async (req, res, next) => {
   try {
     const result = await pool.query(
       `SELECT
-         id, order_number, status, requires_pharmacist_approval,
+         id, order_number, status, requires_pharmacist_approval, is_rx_on_hold, rx_hold_reason,
          payment_method, payment_status, total_inr, delivery_address,
          delivery_phone, prescription_id, uploaded_rx_id, created_at
        FROM orders
@@ -310,7 +321,23 @@ ordersRouter.get('/:id', requireRole('patient'), async (req, res, next) => {
       return;
     }
 
-    const orderRes = await pool.query('SELECT * FROM orders WHERE id = $1', [idCheck.data]);
+    const orderRes = await pool.query(
+      `SELECT
+         o.*,
+         rider.full_name AS rider_name,
+         rider.phone AS rider_phone,
+         rx.is_latest AS rx_is_latest,
+         (
+           SELECT p2.id FROM prescriptions p2
+           WHERE p2.consultation_id = rx.consultation_id AND p2.is_latest = TRUE
+           LIMIT 1
+         ) AS latest_prescription_id
+       FROM orders o
+       LEFT JOIN users rider ON rider.id = o.rider_user_id
+       LEFT JOIN prescriptions rx ON rx.id = o.prescription_id
+       WHERE o.id = $1`,
+      [idCheck.data]
+    );
     const order = orderRes.rows[0];
     if (!order) {
       res.status(404).json({ error: 'Order not found' });
@@ -327,25 +354,192 @@ ordersRouter.get('/:id', requireRole('patient'), async (req, res, next) => {
          m.brand_name,
          m.salt_composition,
          m.strength,
-         m.dosage_form
+         m.dosage_form,
+         sub.brand_name AS substitute_brand_name,
+         sub.salt_composition AS substitute_salt,
+         sub.strength AS substitute_strength,
+         sub.dosage_form AS substitute_form,
+         sub.price_inr AS substitute_price_inr,
+         sub_by.full_name AS substitution_confirmed_by_name
        FROM order_items oi
        INNER JOIN medicines m ON m.id = oi.medicine_id
-       WHERE oi.order_id = $1`,
+       LEFT JOIN medicines sub ON sub.id = oi.substituted_medicine_id
+       LEFT JOIN users sub_by ON sub_by.id = oi.substitution_confirmed_by
+       WHERE oi.order_id = $1
+       ORDER BY oi.id ASC`,
       [idCheck.data]
     );
 
-    const deliveryCode = decryptOtp(order.otp_encrypted as string);
+    const otpUsed = Boolean(order.otp_verified_at) || order.status === 'DELIVERED';
+    const deliveryCode = otpUsed ? null : decryptOtp(order.otp_encrypted as string);
     const { otp_hmac: _h, otp_encrypted: _e, ...safeOrder } = order;
 
     res.json({
       order: {
         ...safeOrder,
-        delivery_code: deliveryCode
+        delivery_code: deliveryCode,
+        otp_used: otpUsed
       },
       items: itemsRes.rows
     });
   } catch (err) {
     next(err);
+  }
+});
+
+// Patient accepts or declines a pharmacist-confirmed generic substitute
+ordersRouter.post('/:id/substitution-decision', requireRole('patient'), async (req, res, next) => {
+  const idCheck = uuidSchema.safeParse(req.params.id);
+  if (!idCheck.success) {
+    res.status(400).json({ error: 'Invalid order id' });
+    return;
+  }
+
+  const parsed = subDecisionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid substitution decision' });
+    return;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const orderRes = await client.query<{
+      id: string;
+      patient_user_id: string;
+      status: string;
+      is_rx_on_hold: boolean;
+    }>('SELECT id, patient_user_id, status, is_rx_on_hold FROM orders WHERE id = $1 FOR UPDATE', [
+      idCheck.data
+    ]);
+    const order = orderRes.rows[0];
+    if (!order) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+    if (order.patient_user_id !== req.user!.id) {
+      await client.query('ROLLBACK');
+      res.status(403).json({ error: 'Forbidden: cannot decide substitution on another patient order' });
+      return;
+    }
+    if (order.status !== 'ORDER_PLACED' || order.is_rx_on_hold) {
+      await client.query('ROLLBACK');
+      res.status(409).json({ error: 'Substitution decision is only allowed on active pending orders' });
+      return;
+    }
+
+    const itemRes = await client.query<{
+      id: string;
+      medicine_id: string;
+      quantity: number;
+      substituted_medicine_id: string | null;
+      substitution_confirmed_by: string | null;
+      substitution_status: string;
+    }>(
+      `SELECT id, medicine_id, quantity, substituted_medicine_id, substitution_confirmed_by, substitution_status
+       FROM order_items
+       WHERE id = $1 AND order_id = $2
+       FOR UPDATE`,
+      [parsed.data.orderItemId, order.id]
+    );
+    const item = itemRes.rows[0];
+    if (!item || item.substitution_status !== 'PROPOSED_BY_PHARMACIST') {
+      await client.query('ROLLBACK');
+      res.status(400).json({ error: 'No pending pharmacist-confirmed substitute found for this item' });
+      return;
+    }
+    if (!item.substituted_medicine_id || !item.substitution_confirmed_by) {
+      await client.query('ROLLBACK');
+      res.status(422).json({ error: 'Pharmacist confirmation is missing for this substitute' });
+      return;
+    }
+
+    if (parsed.data.decision === 'DECLINE') {
+      await client.query(
+        `UPDATE order_items
+         SET substitution_status = 'DECLINED_BY_PATIENT',
+             patient_decided_at = NOW(),
+             patient_decision_by = $1
+         WHERE id = $2`,
+        [req.user!.id, item.id]
+      );
+      await client.query('COMMIT');
+
+      await recordAudit({
+        actorUserId: req.user!.id,
+        actorRole: 'patient',
+        action: 'SUBSTITUTION_DECLINED_BY_PATIENT',
+        entityType: 'order_item',
+        entityId: item.id,
+        metadata: { orderId: order.id }
+      });
+
+      res.json({ ok: true, substitutionStatus: 'DECLINED_BY_PATIENT' });
+      return;
+    }
+
+    // ACCEPT: swap stock reservation and update item price + order server total
+    const subMedRes = await client.query<{ id: string; price_inr: string; stock_qty: number }>(
+      'SELECT id, price_inr, stock_qty FROM medicines WHERE id = $1 FOR UPDATE',
+      [item.substituted_medicine_id]
+    );
+    const subMed = subMedRes.rows[0];
+    if (!subMed || subMed.stock_qty < item.quantity) {
+      await client.query('ROLLBACK');
+      res.status(400).json({ error: 'Substitute stock no longer available' });
+      return;
+    }
+
+    // Restore original medicine stock and reserve substitute stock
+    await client.query('UPDATE medicines SET stock_qty = stock_qty + $1 WHERE id = $2', [
+      item.quantity,
+      item.medicine_id
+    ]);
+    await client.query('UPDATE medicines SET stock_qty = stock_qty - $1 WHERE id = $2', [
+      item.quantity,
+      subMed.id
+    ]);
+
+    await client.query(
+      `UPDATE order_items
+       SET unit_price_inr = $1,
+           substitution_status = 'ACCEPTED_BY_PATIENT',
+           patient_decided_at = NOW(),
+           patient_decision_by = $2
+       WHERE id = $3`,
+      [subMed.price_inr, req.user!.id, item.id]
+    );
+
+    const allItemsRes = await client.query<{ quantity: number; unit_price_inr: string }>(
+      'SELECT quantity, unit_price_inr FROM order_items WHERE order_id = $1',
+      [order.id]
+    );
+    let newTotalPaise = 0;
+    for (const row of allItemsRes.rows) {
+      newTotalPaise += Math.round(Number(row.unit_price_inr) * 100) * row.quantity;
+    }
+    const newTotalInr = (newTotalPaise / 100).toFixed(2);
+    await client.query('UPDATE orders SET total_inr = $1 WHERE id = $2', [newTotalInr, order.id]);
+
+    await client.query('COMMIT');
+
+    await recordAudit({
+      actorUserId: req.user!.id,
+      actorRole: 'patient',
+      action: 'SUBSTITUTION_ACCEPTED_BY_PATIENT',
+      entityType: 'order_item',
+      entityId: item.id,
+      metadata: { orderId: order.id, newTotalInr }
+    });
+
+    res.json({ ok: true, substitutionStatus: 'ACCEPTED_BY_PATIENT', totalInr: newTotalInr });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
   }
 });
 
@@ -398,7 +592,7 @@ ordersRouter.post('/:id/pay-test', requireRole('patient'), async (req, res, next
   }
 });
 
-// Private uploaded prescription download (owning patient, pharmacist, or admin ONLY)
+// Private uploaded prescription download (owning patient, pharmacist, or admin ONLY; never rider)
 ordersRouter.get(
   '/:id/uploaded-prescription',
   requireRole('patient', 'pharmacist', 'admin'),

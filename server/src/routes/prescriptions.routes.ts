@@ -416,7 +416,34 @@ prescriptionsRouter.post('/:id/correction', requireRole('doctor'), async (req, r
       );
     }
 
+    // Hold any unshipped orders linked to older prescription versions of this consultation
+    const holdReason = `Prescription superseded by Version ${nextVersion}: ${d.correctionReason}`;
+    const heldOrdersRes = await client.query<{ id: string }>(
+      `UPDATE orders
+       SET
+         is_rx_on_hold = TRUE,
+         rx_hold_reason = $1,
+         status = CASE WHEN status = 'PHARMACIST_APPROVED' THEN 'ORDER_PLACED' ELSE status END
+       WHERE prescription_id IN (
+         SELECT id FROM prescriptions WHERE consultation_id = $2 AND id <> $3
+       )
+         AND status IN ('ORDER_PLACED', 'PHARMACIST_APPROVED')
+       RETURNING id`,
+      [holdReason, target.consultation_id, newRxId]
+    );
+
     await client.query('COMMIT');
+
+    for (const held of heldOrdersRes.rows) {
+      await recordAudit({
+        actorUserId: req.user!.id,
+        actorRole: 'doctor',
+        action: 'ORDER_HELD_PRESCRIPTION_SUPERSEDED',
+        entityType: 'order',
+        entityId: held.id,
+        metadata: { newPrescriptionId: newRxId, newVersion: nextVersion }
+      });
+    }
 
     await recordAudit({
       actorUserId: req.user!.id,

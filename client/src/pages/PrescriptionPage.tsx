@@ -10,7 +10,7 @@ import {
 } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { useCart } from '../cart/CartContext';
-import { type LanguageCode, useI18n } from '../i18n';
+import { LANGUAGE_OPTIONS, type LanguageCode, useI18n } from '../i18n';
 
 const SPEECH_LANG_MAP: Record<LanguageCode, string> = {
   en: 'en-IN',
@@ -122,6 +122,18 @@ export const PrescriptionPage: React.FC = () => {
       return;
     }
 
+    const langLabel =
+      LANGUAGE_OPTIONS.find((opt) => opt.code === language)?.label ?? language.toUpperCase();
+    const voices = window.speechSynthesis.getVoices();
+    const matchingVoice = voices.find((v) =>
+      v.lang.toLowerCase().startsWith(language.toLowerCase())
+    );
+
+    if (voices.length === 0 || !matchingVoice) {
+      setSpeechNote(t('rx.noVoiceForLanguage', { lang: langLabel }));
+      return;
+    }
+
     const linesText = items
       .map(
         (item) =>
@@ -134,8 +146,12 @@ export const PrescriptionPage: React.FC = () => {
 
     const utterance = new SpeechSynthesisUtterance(fullText);
     utterance.lang = SPEECH_LANG_MAP[language];
+    utterance.voice = matchingVoice;
     utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => setSpeaking(false);
+    utterance.onerror = () => {
+      setSpeaking(false);
+      setSpeechNote(t('rx.noVoiceForLanguage', { lang: langLabel }));
+    };
     window.speechSynthesis.cancel();
     setSpeaking(true);
     window.speechSynthesis.speak(utterance);
@@ -218,7 +234,12 @@ export const PrescriptionPage: React.FC = () => {
       </div>
 
       {speechNote && (
-        <p className="text-sm font-medium text-[#4B635E]">{speechNote}</p>
+        <div
+          role="status"
+          className="rounded-xl border border-[#E5C98B] bg-[#FDF0D5] p-3 text-sm font-medium text-[#10231F]"
+        >
+          {speechNote}
+        </div>
       )}
 
       <div className="flex flex-wrap gap-3">

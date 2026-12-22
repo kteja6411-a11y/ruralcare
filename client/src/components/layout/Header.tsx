@@ -141,6 +141,22 @@ export const Header: React.FC = () => {
                   {t('nav.doctorQueue')}
                 </Link>
               )}
+              {user?.role === 'pharmacist' && (
+                <Link
+                  to="/pharmacist"
+                  className="font-semibold text-[#0B6B5D] hover:underline"
+                >
+                  {t('nav.pharmacistQueue')}
+                </Link>
+              )}
+              {user?.role === 'rider' && (
+                <Link
+                  to="/rider"
+                  className="font-semibold text-[#0B6B5D] hover:underline"
+                >
+                  {t('nav.riderDeliveries')}
+                </Link>
+              )}
               {user?.role === 'admin' && (
                 <Link
                   to="/admin"

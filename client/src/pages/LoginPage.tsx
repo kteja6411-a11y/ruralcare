@@ -48,6 +48,18 @@ export const LoginPage: React.FC = () => {
       navigate('/admin');
       return;
     }
+    if (role === 'doctor') {
+      navigate('/doctor');
+      return;
+    }
+    if (role === 'pharmacist') {
+      navigate('/pharmacist');
+      return;
+    }
+    if (role === 'rider') {
+      navigate('/rider');
+      return;
+    }
     navigate('/');
   };
 

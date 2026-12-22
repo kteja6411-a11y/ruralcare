@@ -66,6 +66,13 @@ const DEMO_USERS: SeedUser[] = [
     preferredLanguage: 'te'
   },
   {
+    fullName: 'Vikram Rider (Demo)',
+    phone: '+919000000032',
+    email: 'rider2@ruralcare.demo',
+    role: 'rider',
+    preferredLanguage: 'hi'
+  },
+  {
     fullName: 'Priya Sharma (Demo)',
     phone: '+919000000041',
     email: 'admin@ruralcare.demo',

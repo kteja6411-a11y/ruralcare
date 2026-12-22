@@ -157,8 +157,16 @@ export interface PrescriptionVersionSummary {
 export interface OrderSummary {
   id: string;
   order_number: string;
-  status: string;
+  status:
+    | 'ORDER_PLACED'
+    | 'PHARMACIST_APPROVED'
+    | 'PHARMACIST_REJECTED'
+    | 'OUT_FOR_DELIVERY'
+    | 'DELIVERED'
+    | 'CANCELLED';
   requires_pharmacist_approval: boolean;
+  is_rx_on_hold?: boolean;
+  rx_hold_reason?: string | null;
   payment_method: 'COD' | 'TEST_ONLINE';
   payment_status: 'PENDING' | 'SIMULATED_PAID' | 'COD_COLLECTED';
   total_inr: string;
@@ -170,7 +178,13 @@ export interface OrderSummary {
 }
 
 export interface OrderDetail extends OrderSummary {
-  delivery_code?: string;
+  delivery_code?: string | null;
+  otp_used?: boolean;
+  pharmacist_note?: string | null;
+  rider_name?: string | null;
+  rider_phone?: string | null;
+  rx_is_latest?: boolean | null;
+  latest_prescription_id?: string | null;
 }
 
 export interface OrderLineItem {
@@ -183,6 +197,51 @@ export interface OrderLineItem {
   salt_composition: string;
   strength: string;
   dosage_form: string;
+  substituted_medicine_id?: string | null;
+  substitution_status?: 'NONE' | 'PROPOSED_BY_PHARMACIST' | 'ACCEPTED_BY_PATIENT' | 'DECLINED_BY_PATIENT';
+  substitution_reason?: string | null;
+  substitute_brand_name?: string | null;
+  substitute_salt?: string | null;
+  substitute_strength?: string | null;
+  substitute_form?: string | null;
+  substitute_price_inr?: string | null;
+  substitution_confirmed_by_name?: string | null;
+}
+
+export interface PharmacistOrderItem extends OrderSummary {
+  patient_name: string;
+  rx_version: number | null;
+  rx_is_latest: boolean | null;
+  rx_doctor_reg: string | null;
+  rx_doctor_name: string | null;
+  rider_user_id: string | null;
+  rider_name: string | null;
+  pharmacist_note: string | null;
+  items: OrderLineItem[];
+}
+
+export interface RiderUserSummary {
+  id: string;
+  full_name: string;
+  phone: string;
+  preferred_language: LanguageCode;
+}
+
+export interface RiderOrderSummary {
+  id: string;
+  order_number: string;
+  status: 'PHARMACIST_APPROVED' | 'OUT_FOR_DELIVERY' | 'DELIVERED';
+  delivery_address: string;
+  delivery_phone: string;
+  payment_method: 'COD' | 'TEST_ONLINE';
+  payment_status: 'PENDING' | 'SIMULATED_PAID' | 'COD_COLLECTED';
+  total_inr: string;
+  otp_attempts: number;
+  dispatched_at: string | null;
+  delivered_at: string | null;
+  created_at: string;
+  patient_name: string;
+  packet_item_count: number;
 }
 
 export interface AdminDoctorItem {
@@ -451,6 +510,52 @@ export const api = {
       `/api/orders/${id}/pay-test`,
       { method: 'POST', body: JSON.stringify({}) }
     ),
+  respondOrderSubstitution: (
+    orderId: string,
+    payload: { orderItemId: string; decision: 'ACCEPT' | 'DECLINE' }
+  ) =>
+    request<{ ok: boolean; substitutionStatus: string; totalInr?: string }>(
+      `/api/orders/${orderId}/substitution-decision`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+  getPharmacistRiders: () => request<{ riders: RiderUserSummary[] }>('/api/pharmacist/riders'),
+  getPharmacistOrders: () => request<{ orders: PharmacistOrderItem[] }>('/api/pharmacist/orders'),
+  getOrderSubstitutes: (orderId: string) =>
+    request<{ substitutesByItem: Record<string, MedicineItem[]> }>(
+      `/api/pharmacist/orders/${orderId}/substitutes`
+    ),
+  proposeSubstitute: (
+    orderId: string,
+    payload: {
+      orderItemId: string;
+      substituteMedicineId: string;
+      pharmacistConfirmed: true;
+      reason?: string;
+    }
+  ) =>
+    request<{ ok: boolean; substitutionStatus: string; substituteBrandName: string }>(
+      `/api/pharmacist/orders/${orderId}/substitute`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+  decidePharmacistOrder: (
+    orderId: string,
+    payload: { decision: 'APPROVE' | 'REJECT'; riderUserId?: string; note?: string }
+  ) =>
+    request<{ order: Record<string, unknown> }>(`/api/pharmacist/orders/${orderId}/decision`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  getRiderOrders: () => request<{ orders: RiderOrderSummary[] }>('/api/rider/orders'),
+  dispatchRiderOrder: (orderId: string) =>
+    request<{ order: Record<string, unknown> }>(`/api/rider/orders/${orderId}/dispatch`, {
+      method: 'POST',
+      body: JSON.stringify({})
+    }),
+  confirmRiderDelivery: (orderId: string, otp: string) =>
+    request<{ order: Record<string, unknown> }>(`/api/rider/orders/${orderId}/confirm-delivery`, {
+      method: 'POST',
+      body: JSON.stringify({ otp })
+    }),
   getAdminDoctors: () => request<{ doctors: AdminDoctorItem[] }>('/api/admin/doctors'),
   getAdminUsers: () => request<{ users: AdminUserItem[] }>('/api/admin/users'),
   getAdminAuditLogs: () => request<{ logs: AuditLogItem[] }>('/api/admin/audit-logs'),

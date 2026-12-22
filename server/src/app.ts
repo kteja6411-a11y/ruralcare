@@ -13,7 +13,9 @@ import { doctorsRouter } from './routes/doctors.routes.js';
 import { familyRouter } from './routes/family.routes.js';
 import { medicinesRouter } from './routes/medicines.routes.js';
 import { ordersRouter } from './routes/orders.routes.js';
+import { pharmacistRouter } from './routes/pharmacist.routes.js';
 import { prescriptionsRouter } from './routes/prescriptions.routes.js';
+import { riderRouter } from './routes/rider.routes.js';
 import { safetyRouter } from './routes/safety.routes.js';
 import { uploadsRouter } from './routes/uploads.routes.js';
 
@@ -34,7 +36,7 @@ export function createApp() {
   app.get('/api/health', async (_req, res, next) => {
     try {
       await pool.query('SELECT 1');
-      res.json({ status: 'ok', database: 'connected', phase: 3, mode: 'demo' });
+      res.json({ status: 'ok', database: 'connected', phase: 4, mode: 'demo' });
     } catch (err) {
       next(err);
     }
@@ -50,6 +52,8 @@ export function createApp() {
   app.use('/api/medicines', medicinesRouter);
   app.use('/api/uploads', uploadsRouter);
   app.use('/api/orders', ordersRouter);
+  app.use('/api/pharmacist', pharmacistRouter);
+  app.use('/api/rider', riderRouter);
   app.use('/api/admin', adminRouter);
 
   app.use((_req, res) => {
