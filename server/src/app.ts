@@ -8,8 +8,10 @@ import { attachUser } from './middleware/auth.js';
 import { adminRouter } from './routes/admin.routes.js';
 import { authRouter } from './routes/auth.routes.js';
 import { consentsRouter } from './routes/consents.routes.js';
+import { consultationsRouter } from './routes/consultations.routes.js';
 import { doctorsRouter } from './routes/doctors.routes.js';
 import { familyRouter } from './routes/family.routes.js';
+import { safetyRouter } from './routes/safety.routes.js';
 
 export function createApp() {
   const app = express();
@@ -28,7 +30,7 @@ export function createApp() {
   app.get('/api/health', async (_req, res, next) => {
     try {
       await pool.query('SELECT 1');
-      res.json({ status: 'ok', database: 'connected', phase: 1, mode: 'demo' });
+      res.json({ status: 'ok', database: 'connected', phase: 2, mode: 'demo' });
     } catch (err) {
       next(err);
     }
@@ -38,6 +40,8 @@ export function createApp() {
   app.use('/api/consents', consentsRouter);
   app.use('/api/family', familyRouter);
   app.use('/api/doctors', doctorsRouter);
+  app.use('/api/safety', safetyRouter);
+  app.use('/api/consultations', consultationsRouter);
   app.use('/api/admin', adminRouter);
 
   app.use((_req, res) => {

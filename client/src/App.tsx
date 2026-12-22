@@ -1,10 +1,14 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { PageShell } from './components/layout/PageShell';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { ConsultationRoomPage } from './pages/ConsultationRoomPage';
+import { DoctorDashboardPage } from './pages/DoctorDashboardPage';
 import { DoctorsPage } from './pages/DoctorsPage';
 import { FamilyPage } from './pages/FamilyPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
+import { MyConsultationsPage } from './pages/MyConsultationsPage';
+import { PreConsultSafetyPage } from './pages/PreConsultSafetyPage';
 import { UpcomingPhasePage } from './pages/UpcomingPhasePage';
 
 export default function App() {
@@ -13,6 +17,10 @@ export default function App() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/doctors" element={<DoctorsPage />} />
+        <Route path="/book/:doctorId" element={<PreConsultSafetyPage />} />
+        <Route path="/consultations" element={<MyConsultationsPage />} />
+        <Route path="/consultations/:id" element={<ConsultationRoomPage />} />
+        <Route path="/doctor" element={<DoctorDashboardPage />} />
         <Route
           path="/medicines"
           element={

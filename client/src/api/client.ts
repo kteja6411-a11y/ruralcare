@@ -1,6 +1,15 @@
 import type { LanguageCode } from '../i18n';
 
 export type UserRole = 'patient' | 'doctor' | 'pharmacist' | 'rider' | 'admin';
+export type CallMode = 'VIDEO' | 'AUDIO_ONLY';
+export type ConsultationStatus = 'BOOKED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+
+export type EmergencyFlagKey =
+  | 'chest_pain'
+  | 'severe_breathing'
+  | 'heavy_bleeding'
+  | 'unconscious_seizure'
+  | 'severe_burn_poison';
 
 export interface DoctorProfile {
   specialty: string;
@@ -53,6 +62,34 @@ export interface VerifiedDoctorItem {
   registration_council: string;
   verification_status: 'VERIFIED';
   consultation_fee_inr: number;
+}
+
+export interface ConsultationItem {
+  id: string;
+  patient_user_id: string;
+  family_member_id: string;
+  doctor_user_id: string;
+  consent_id: string;
+  call_mode: CallMode;
+  scheduled_for: string;
+  intake_note: string | null;
+  emergency_screen_passed: boolean;
+  status: ConsultationStatus;
+  room_code: string;
+  started_at: string | null;
+  ended_at: string | null;
+  created_at: string;
+  doctor_name: string;
+  doctor_specialty: string;
+  doctor_registration_number: string;
+  doctor_languages: string[];
+  patient_account_name: string;
+  family_member_name: string;
+  family_member_relation: string;
+  family_member_age: number;
+  family_member_sex: string;
+  family_member_language: LanguageCode;
+  family_member_allergies: string | null;
 }
 
 export interface AdminDoctorItem {
@@ -194,6 +231,39 @@ export const api = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request<{ doctors: VerifiedDoctorItem[] }>(`/api/doctors${suffix}`);
   },
+  emergencyCheck: (payload: { redFlags: EmergencyFlagKey[]; confirmedNoEmergency: boolean }) =>
+    request<{
+      passed: boolean;
+      emergencyAction: 'CALL_108' | null;
+      screeningId: string | null;
+      message?: string;
+    }>('/api/safety/emergency-check', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  bookConsultation: (payload: {
+    doctorUserId: string;
+    familyMemberId: string;
+    callMode: CallMode;
+    screeningId: string;
+    consentId: string;
+    intakeNote?: string;
+  }) =>
+    request<{ consultation: ConsultationItem }>('/api/consultations', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  getConsultations: () => request<{ consultations: ConsultationItem[] }>('/api/consultations'),
+  getConsultation: (id: string) =>
+    request<{ consultation: ConsultationItem }>(`/api/consultations/${id}`),
+  updateConsultationStatus: (
+    id: string,
+    payload: { status?: ConsultationStatus; callMode?: CallMode }
+  ) =>
+    request<{ consultation: ConsultationItem }>(`/api/consultations/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
   getAdminDoctors: () => request<{ doctors: AdminDoctorItem[] }>('/api/admin/doctors'),
   getAdminUsers: () => request<{ users: AdminUserItem[] }>('/api/admin/users'),
   getAdminAuditLogs: () => request<{ logs: AuditLogItem[] }>('/api/admin/audit-logs'),

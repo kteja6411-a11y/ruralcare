@@ -109,6 +109,22 @@ export const Header: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-3">
+              {user?.role === 'patient' && (
+                <Link
+                  to="/consultations"
+                  className="font-semibold text-[#0B6B5D] hover:underline"
+                >
+                  {t('nav.myCalls')}
+                </Link>
+              )}
+              {user?.role === 'doctor' && (
+                <Link
+                  to="/doctor"
+                  className="font-semibold text-[#0B6B5D] hover:underline"
+                >
+                  {t('nav.doctorQueue')}
+                </Link>
+              )}
               {user?.role === 'admin' && (
                 <Link
                   to="/admin"
