@@ -31,17 +31,17 @@ Simple, accessible, free-and-open-source telemedicine and medicine delivery web 
 ## Prerequisites & Local Setup
 
 - **Node.js** 20+ and **npm**
-- **PostgreSQL 16** — either Docker Desktop (`postgres:16-alpine`) or local PostgreSQL 16 binary installation (`C:\Users\hp\RuralCare-pg16` on this workstation).
+- **PostgreSQL 16** — either Docker Desktop (`postgres:16-alpine`) or local PostgreSQL 16 binary installation (`%USERPROFILE%\RuralCare-pg16`).
 
-### Option A — Local PostgreSQL 16 (Windows, `C:\Users\hp\RuralCare-pg16`)
+### Option A — Local PostgreSQL 16 (Windows, `%USERPROFILE%\RuralCare-pg16`)
 
 ```powershell
 # Start PostgreSQL on port 5432
-C:\Users\hp\RuralCare-pg16\pgsql\bin\pg_ctl.exe -D C:\Users\hp\RuralCare-pg16\pgdata -l C:\Users\hp\RuralCare-pg16\postgres.log -o "-p 5432" start
+"$env:USERPROFILE\RuralCare-pg16\pgsql\bin\pg_ctl.exe" -D "$env:USERPROFILE\RuralCare-pg16\pgdata" -l "$env:USERPROFILE\RuralCare-pg16\postgres.log" -o "-p 5432" start
 
 # Check readiness or stop cleanly
-C:\Users\hp\RuralCare-pg16\pgsql\bin\pg_isready.exe -h localhost -p 5432
-C:\Users\hp\RuralCare-pg16\pgsql\bin\pg_ctl.exe -D C:\Users\hp\RuralCare-pg16\pgdata stop
+"$env:USERPROFILE\RuralCare-pg16\pgsql\bin\pg_isready.exe" -h localhost -p 5432
+"$env:USERPROFILE\RuralCare-pg16\pgsql\bin\pg_ctl.exe" -D "$env:USERPROFILE\RuralCare-pg16\pgdata" stop
 ```
 
 ### Option B — Docker Desktop (`postgres:16-alpine`)
@@ -121,10 +121,10 @@ npm run test:e2e
 RuralCare runs cleanly on Render using **1 Free PostgreSQL database** and **1 Free Node Web Service** serving both the API/WebSocket server and the compiled React SPA (`client/dist`):
 
 1. Push this repository to a **private GitHub repository** (verify `.env` and `server/private_uploads/` are never committed).
-2. In Render Dashboard, create **New -> Blueprint** connected to your private repo (reads [render.yaml](file:///C:/Users/hp/OneDrive/Desktop/RuralCare/render.yaml)), or manually create:
+2. In Render Dashboard, create **New -> Blueprint** connected to your private repo (reads [`render.yaml`](./render.yaml)), or manually create:
    - **PostgreSQL (Free tier):** `ruralcare-db`
    - **Web Service (Free tier, Node):**
-     - **Build Command:** `npm install && npm --prefix server install && npm --prefix client install && npm run build`
+     - **Build Command:** `npm --prefix server install --include=dev && npm --prefix client install --include=dev && npm run build`
      - **Start Command:** `npm run db:migrate:prod && npm run db:seed:prod && npm run start`
      - **Health Check Path:** `/api/health`
      - **Environment Variables:**
@@ -142,7 +142,7 @@ RuralCare runs cleanly on Render using **1 Free PostgreSQL database** and **1 Fr
 
 ## 5-Minute Live Demo Script
 
-See [DEMO_SCRIPT.md](file:///C:/Users/hp/OneDrive/Desktop/RuralCare/DEMO_SCRIPT.md) for the timed 5-minute walkthrough covering all 5 roles, multilingual UI, emergency 108 stop, consultation + Rx PDF, generic substitute approval, OTP delivery, and client-side OCR.
+See [`DEMO_SCRIPT.md`](./DEMO_SCRIPT.md) for the timed 5-minute walkthrough covering all 5 roles, multilingual UI, emergency 108 stop, consultation + Rx PDF, generic substitute approval, OTP delivery, and client-side OCR.
 
 ---
 

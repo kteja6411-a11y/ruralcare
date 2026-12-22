@@ -5,7 +5,7 @@ services:
     plan: free
     region: singapore
     healthCheckPath: /api/health
-    buildCommand: npm install && npm --prefix server install && npm --prefix client install && npm run build
+    buildCommand: npm --prefix server install --include=dev && npm --prefix client install --include=dev && npm run build
     startCommand: npm run db:migrate:prod && npm run db:seed:prod && npm run start
     envVars:
       - key: NODE_ENV
