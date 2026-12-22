@@ -426,12 +426,15 @@ export const ConsultationRoomPage: React.FC = () => {
         </div>
       </div>
 
-      {consultation.status === 'COMPLETED' && (
-        <div
-          role="status"
-          className="rounded-2xl border border-[#CBE0DC] bg-[#EAF3F1] p-4 text-base font-medium text-[#10231F]"
-        >
-          {t('consultations.phase3RxNote')}
+      {consultation.latest_prescription_id && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CBE0DC] bg-[#EAF3F1] p-4">
+          <span className="text-base font-semibold text-[#0B6B5D]">{t('rx.title')}</span>
+          <Link
+            to={`/prescriptions/${consultation.latest_prescription_id}`}
+            className="inline-flex min-h-[44px] items-center rounded-xl bg-[#0B6B5D] px-5 py-2 text-sm font-semibold text-white"
+          >
+            {t('rx.viewRxBtn')}
+          </Link>
         </div>
       )}
 
@@ -467,6 +470,15 @@ export const ConsultationRoomPage: React.FC = () => {
             ? t('consultations.audioOnlySwitch')
             : t('consultations.videoSwitch')}
         </button>
+
+        {user.role === 'doctor' && (
+          <Link
+            to={`/consultations/${consultation.id}/prescribe`}
+            className="inline-flex min-h-[48px] items-center rounded-xl border border-[#0B6B5D] bg-white px-5 py-3 text-base font-semibold text-[#0B6B5D] hover:bg-[#EAF3F1]"
+          >
+            {consultation.latest_prescription_id ? t('rx.issueCorrectionBtn') : t('rx.writeRxBtn')}
+          </Link>
+        )}
 
         {user.role === 'doctor' && consultation.status !== 'COMPLETED' && (
           <button

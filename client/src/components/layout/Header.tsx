@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
+import { useCart } from '../../cart/CartContext';
 import { LANGUAGE_OPTIONS, type LanguageCode, useI18n } from '../../i18n';
 import { Emergency108Modal } from '../common/Emergency108Modal';
 
 export const Header: React.FC = () => {
   const { language, t } = useI18n();
   const { user, logout, changeLanguage } = useAuth();
+  const { itemCount } = useCart();
   const [emergencyOpen, setEmergencyOpen] = useState(false);
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -108,14 +110,28 @@ export const Header: React.FC = () => {
               )}
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               {user?.role === 'patient' && (
-                <Link
-                  to="/consultations"
-                  className="font-semibold text-[#0B6B5D] hover:underline"
-                >
-                  {t('nav.myCalls')}
-                </Link>
+                <>
+                  <Link
+                    to="/consultations"
+                    className="font-semibold text-[#0B6B5D] hover:underline"
+                  >
+                    {t('nav.myCalls')}
+                  </Link>
+                  <Link
+                    to="/orders"
+                    className="font-semibold text-[#0B6B5D] hover:underline"
+                  >
+                    {t('nav.myOrders')}
+                  </Link>
+                  <Link
+                    to="/cart"
+                    className="font-semibold text-[#0B6B5D] hover:underline"
+                  >
+                    {t('nav.cart')} ({itemCount})
+                  </Link>
+                </>
               )}
               {user?.role === 'doctor' && (
                 <Link

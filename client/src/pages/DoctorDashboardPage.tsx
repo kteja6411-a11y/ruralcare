@@ -130,13 +130,29 @@ export const DoctorDashboardPage: React.FC = () => {
                 </span>
               </div>
 
-              <div className="mt-4">
+              <div className="mt-4 flex flex-wrap gap-3">
                 <Link
                   to={`/consultations/${c.id}`}
                   className="inline-flex min-h-[48px] items-center rounded-xl bg-[#0B6B5D] px-6 py-3 text-base font-semibold text-white hover:bg-[#09584C]"
                 >
                   {t('consultations.joinCallBtn')}
                 </Link>
+                {user.doctorProfile?.verificationStatus === 'VERIFIED' && (
+                  <Link
+                    to={`/consultations/${c.id}/prescribe`}
+                    className="inline-flex min-h-[48px] items-center rounded-xl border border-[#0B6B5D] bg-white px-5 py-3 text-base font-semibold text-[#0B6B5D] hover:bg-[#EAF3F1]"
+                  >
+                    {c.latest_prescription_id ? t('rx.issueCorrectionBtn') : t('rx.writeRxBtn')}
+                  </Link>
+                )}
+                {c.latest_prescription_id && (
+                  <Link
+                    to={`/prescriptions/${c.latest_prescription_id}`}
+                    className="inline-flex min-h-[48px] items-center rounded-xl border border-[#DCE6E3] bg-white px-5 py-3 text-base font-semibold text-[#10231F] hover:border-[#0B6B5D]"
+                  >
+                    {t('rx.viewRxBtn')}
+                  </Link>
+                )}
               </div>
             </article>
           ))}

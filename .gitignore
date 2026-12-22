@@ -4,6 +4,9 @@ build/
 .env
 .env.local
 uploads/
+private_uploads/
+server/private_uploads/
+*.tsbuildinfo
 *.log
 coverage/
 .playwright-report/

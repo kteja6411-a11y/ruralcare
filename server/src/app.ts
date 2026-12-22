@@ -11,7 +11,11 @@ import { consentsRouter } from './routes/consents.routes.js';
 import { consultationsRouter } from './routes/consultations.routes.js';
 import { doctorsRouter } from './routes/doctors.routes.js';
 import { familyRouter } from './routes/family.routes.js';
+import { medicinesRouter } from './routes/medicines.routes.js';
+import { ordersRouter } from './routes/orders.routes.js';
+import { prescriptionsRouter } from './routes/prescriptions.routes.js';
 import { safetyRouter } from './routes/safety.routes.js';
+import { uploadsRouter } from './routes/uploads.routes.js';
 
 export function createApp() {
   const app = express();
@@ -30,7 +34,7 @@ export function createApp() {
   app.get('/api/health', async (_req, res, next) => {
     try {
       await pool.query('SELECT 1');
-      res.json({ status: 'ok', database: 'connected', phase: 2, mode: 'demo' });
+      res.json({ status: 'ok', database: 'connected', phase: 3, mode: 'demo' });
     } catch (err) {
       next(err);
     }
@@ -42,6 +46,10 @@ export function createApp() {
   app.use('/api/doctors', doctorsRouter);
   app.use('/api/safety', safetyRouter);
   app.use('/api/consultations', consultationsRouter);
+  app.use('/api/prescriptions', prescriptionsRouter);
+  app.use('/api/medicines', medicinesRouter);
+  app.use('/api/uploads', uploadsRouter);
+  app.use('/api/orders', ordersRouter);
   app.use('/api/admin', adminRouter);
 
   app.use((_req, res) => {

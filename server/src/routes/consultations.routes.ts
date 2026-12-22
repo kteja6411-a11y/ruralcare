@@ -224,7 +224,8 @@ consultationsRouter.get('/', requireRole('patient', 'doctor'), async (req, res, 
          fm.age_years AS family_member_age,
          fm.sex AS family_member_sex,
          fm.preferred_language AS family_member_language,
-         fm.allergies_notes AS family_member_allergies
+         fm.allergies_notes AS family_member_allergies,
+         (SELECT p.id FROM prescriptions p WHERE p.consultation_id = c.id AND p.is_latest = TRUE LIMIT 1) AS latest_prescription_id
        FROM consultations c
        INNER JOIN users doc ON doc.id = c.doctor_user_id
        INNER JOIN doctor_profiles dp ON dp.user_id = doc.id
@@ -269,7 +270,8 @@ consultationsRouter.get('/:id', requireRole('patient', 'doctor'), async (req, re
          fm.age_years AS family_member_age,
          fm.sex AS family_member_sex,
          fm.preferred_language AS family_member_language,
-         fm.allergies_notes AS family_member_allergies
+         fm.allergies_notes AS family_member_allergies,
+         (SELECT p.id FROM prescriptions p WHERE p.consultation_id = c.id AND p.is_latest = TRUE LIMIT 1) AS latest_prescription_id
        FROM consultations c
        INNER JOIN users doc ON doc.id = c.doctor_user_id
        INNER JOIN doctor_profiles dp ON dp.user_id = doc.id

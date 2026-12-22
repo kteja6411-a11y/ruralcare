@@ -90,6 +90,99 @@ export interface ConsultationItem {
   family_member_sex: string;
   family_member_language: LanguageCode;
   family_member_allergies: string | null;
+  latest_prescription_id?: string | null;
+}
+
+export interface MedicineItem {
+  id: string;
+  brand_name: string;
+  salt_composition: string;
+  strength: string;
+  dosage_form: string;
+  is_generic: boolean;
+  requires_prescription: boolean;
+  schedule_class: 'OTC' | 'H' | 'H1' | 'X' | 'NARCOTIC' | 'PSYCHOTROPIC';
+  is_blocked_controlled: boolean;
+  price_inr: string;
+  stock_qty: number;
+}
+
+export interface PrescriptionItemRow {
+  id: string;
+  prescription_id: string;
+  medicine_id: string;
+  medicine_name_snapshot: string;
+  salt_snapshot: string;
+  strength_snapshot: string;
+  dosage_form_snapshot: string;
+  schedule_pattern: string;
+  food_instruction: string;
+  duration_days: number;
+  quantity: number;
+  notes: string | null;
+  price_inr: string;
+  requires_prescription: boolean;
+  schedule_class: string;
+}
+
+export interface PrescriptionDetail {
+  id: string;
+  consultation_id: string;
+  patient_user_id: string;
+  family_member_id: string;
+  doctor_user_id: string;
+  doctor_reg_snapshot: string;
+  general_advice: string | null;
+  signed_at: string;
+  version: number;
+  supersedes_prescription_id: string | null;
+  correction_reason: string | null;
+  is_latest: boolean;
+  doctor_name: string;
+  doctor_specialty: string;
+  doctor_council: string;
+  patient_name: string;
+  patient_age: number;
+  patient_sex: string;
+}
+
+export interface PrescriptionVersionSummary {
+  id: string;
+  version: number;
+  is_latest: boolean;
+  signed_at: string;
+  correction_reason: string | null;
+}
+
+export interface OrderSummary {
+  id: string;
+  order_number: string;
+  status: string;
+  requires_pharmacist_approval: boolean;
+  payment_method: 'COD' | 'TEST_ONLINE';
+  payment_status: 'PENDING' | 'SIMULATED_PAID' | 'COD_COLLECTED';
+  total_inr: string;
+  delivery_address: string;
+  delivery_phone: string;
+  prescription_id: string | null;
+  uploaded_rx_id: string | null;
+  created_at: string;
+}
+
+export interface OrderDetail extends OrderSummary {
+  delivery_code?: string;
+}
+
+export interface OrderLineItem {
+  id: string;
+  medicine_id: string;
+  quantity: number;
+  unit_price_inr: string;
+  requires_prescription: boolean;
+  brand_name: string;
+  salt_composition: string;
+  strength: string;
+  dosage_form: string;
 }
 
 export interface AdminDoctorItem {
@@ -264,6 +357,100 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(payload)
     }),
+  getMedicines: (params?: { q?: string; filter?: 'all' | 'otc' | 'rx' }) => {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set('q', params.q);
+    if (params?.filter && params.filter !== 'all') qs.set('filter', params.filter);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ medicines: MedicineItem[] }>(`/api/medicines${suffix}`);
+  },
+  createPrescription: (payload: {
+    consultationId: string;
+    generalAdvice?: string;
+    items: {
+      medicineId: string;
+      schedulePattern: string;
+      foodInstruction: string;
+      durationDays: number;
+      quantity: number;
+      notes?: string;
+    }[];
+  }) =>
+    request<{ prescriptionId: string; version: number }>('/api/prescriptions', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  createPrescriptionCorrection: (
+    prescriptionId: string,
+    payload: {
+      correctionReason: string;
+      generalAdvice?: string;
+      items: {
+        medicineId: string;
+        schedulePattern: string;
+        foodInstruction: string;
+        durationDays: number;
+        quantity: number;
+        notes?: string;
+      }[];
+    }
+  ) =>
+    request<{ prescriptionId: string; version: number }>(
+      `/api/prescriptions/${prescriptionId}/correction`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    ),
+  getPrescription: (id: string) =>
+    request<{
+      prescription: PrescriptionDetail;
+      items: PrescriptionItemRow[];
+      versions: PrescriptionVersionSummary[];
+    }>(`/api/prescriptions/${id}`),
+  uploadPrescriptionFile: async (file: File) => {
+    const formData = new FormData();
+    formData.append('rxFile', file);
+    const res = await fetch('/api/uploads/prescription', {
+      method: 'POST',
+      credentials: 'include',
+      body: formData
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new ApiError(res.status, body.error || `Upload failed (${res.status})`);
+    }
+    return body as {
+      uploadedRx: {
+        id: string;
+        original_filename: string;
+        mime_type: string;
+        size_bytes: number;
+      };
+    };
+  },
+  createOrder: (payload: {
+    items: { medicineId: string; quantity: number }[];
+    familyMemberId?: string | null;
+    prescriptionId?: string | null;
+    uploadedRxId?: string | null;
+    consentId: string;
+    paymentMethod: 'COD' | 'TEST_ONLINE';
+    deliveryAddress: string;
+    deliveryPhone: string;
+  }) =>
+    request<{ order: OrderDetail }>('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  getOrders: () => request<{ orders: OrderSummary[] }>('/api/orders'),
+  getOrder: (id: string) =>
+    request<{ order: OrderDetail; items: OrderLineItem[] }>(`/api/orders/${id}`),
+  payTestOrder: (id: string) =>
+    request<{ order: { id: string; payment_status: string }; simulated: boolean }>(
+      `/api/orders/${id}/pay-test`,
+      { method: 'POST', body: JSON.stringify({}) }
+    ),
   getAdminDoctors: () => request<{ doctors: AdminDoctorItem[] }>('/api/admin/doctors'),
   getAdminUsers: () => request<{ users: AdminUserItem[] }>('/api/admin/users'),
   getAdminAuditLogs: () => request<{ logs: AuditLogItem[] }>('/api/admin/audit-logs'),
