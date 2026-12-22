@@ -1,0 +1,62 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express from 'express';
+import helmet from 'helmet';
+import { env } from './config/env.js';
+import { pool } from './db/pool.js';
+import { attachUser } from './middleware/auth.js';
+import { adminRouter } from './routes/admin.routes.js';
+import { authRouter } from './routes/auth.routes.js';
+import { consentsRouter } from './routes/consents.routes.js';
+import { doctorsRouter } from './routes/doctors.routes.js';
+import { familyRouter } from './routes/family.routes.js';
+
+export function createApp() {
+  const app = express();
+
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: env.CLIENT_ORIGIN,
+      credentials: true
+    })
+  );
+  app.use(express.json({ limit: '2mb' }));
+  app.use(cookieParser());
+  app.use(attachUser);
+
+  app.get('/api/health', async (_req, res, next) => {
+    try {
+      await pool.query('SELECT 1');
+      res.json({ status: 'ok', database: 'connected', phase: 1, mode: 'demo' });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.use('/api/auth', authRouter);
+  app.use('/api/consents', consentsRouter);
+  app.use('/api/family', familyRouter);
+  app.use('/api/doctors', doctorsRouter);
+  app.use('/api/admin', adminRouter);
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'API route not found' });
+  });
+
+  app.use(
+    (
+      err: Error & { status?: number },
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      console.error('Unhandled server error:', err);
+      res.status(err.status ?? 500).json({
+        error: env.NODE_ENV === 'production' ? 'Internal server error' : err.message
+      });
+    }
+  );
+
+  return app;
+}

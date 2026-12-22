@@ -1,0 +1,157 @@
+{
+  "brand": "RuralCare",
+  "demoBadge": "Demo Mode — Fake data only",
+  "nav": {
+    "home": "Home",
+    "doctors": "Doctors",
+    "medicines": "Medicines",
+    "myFamily": "My family",
+    "language": "Language",
+    "call108": "Call 108",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "adminPanel": "Admin verification",
+    "menu": "Menu"
+  },
+  "roles": {
+    "patient": "Patient",
+    "doctor": "Doctor",
+    "pharmacist": "Pharmacist",
+    "rider": "Rider",
+    "admin": "Admin"
+  },
+  "accountBar": {
+    "signedInAs": "Signed in as {name}",
+    "notSignedIn": "Not signed in · Demo accounts available",
+    "notSignedInProd": "Not signed in",
+    "switchOrSignIn": "Switch / Sign in"
+  },
+  "home": {
+    "title": "Hello · How can we help?",
+    "cardDoctorTitle": "Talk to a doctor",
+    "cardDoctorDesc": "Video or audio call, in your language.",
+    "cardOrderTitle": "Order medicines",
+    "cardOrderDesc": "Upload a prescription and track delivery.",
+    "cardScanTitle": "Scan a medicine",
+    "cardScanDesc": "Check the label, then confirm what was read.",
+    "cardFamilyTitle": "My family",
+    "cardFamilyDesc": "Profiles and records in one account.",
+    "ctaDoctor": "Talk to a doctor",
+    "ctaOrder": "Order medicines"
+  },
+  "doctors": {
+    "title": "Choose a doctor",
+    "subtitle": "Only Admin-verified doctors with a valid registration number are shown.",
+    "regLabel": "Reg. no:",
+    "weakInternetTitle": "Weak internet?",
+    "weakInternetDesc": "Choose an audio-only call.",
+    "videoCall": "Video call",
+    "audioCall": "Audio call",
+    "phase2Notice": "Doctor consultation booking and WebRTC calls unlock in Phase 2.",
+    "empty": "No verified doctors available right now.",
+    "allLanguages": "All languages",
+    "searchPlaceholder": "Search doctor name or specialty"
+  },
+  "family": {
+    "title": "My family",
+    "subtitle": "Manage profiles and allergy notes for your household.",
+    "addTitle": "Add family member",
+    "fullName": "Full name",
+    "relation": "Relation",
+    "age": "Age (years)",
+    "sex": "Sex",
+    "preferredLanguage": "Preferred language",
+    "allergies": "Allergies or notes (optional)",
+    "saveMember": "Save family member",
+    "updateMember": "Update member",
+    "cancelEdit": "Cancel",
+    "edit": "Edit",
+    "remove": "Remove",
+    "yearsUnit": "years",
+    "relations": {
+      "self": "Self",
+      "spouse": "Spouse",
+      "child": "Child",
+      "parent": "Parent",
+      "other": "Other"
+    },
+    "sexes": {
+      "female": "Female",
+      "male": "Male",
+      "other": "Other"
+    },
+    "consentTitle": "Privacy & Care Consent",
+    "consentRecorded": "Privacy consent recorded ({date})",
+    "consentNeeded": "Please accept the data privacy consent before booking consultations or orders.",
+    "consentAcceptBtn": "I agree & record consent",
+    "patientOnlyTitle": "Patient workspace",
+    "patientOnlyDesc": "Family profiles belong to patient accounts. Switch to a Patient (Demo) account to manage family members."
+  },
+  "auth": {
+    "signInTitle": "Sign in to RuralCare",
+    "registerTitle": "Create patient account",
+    "tabSignIn": "Sign in",
+    "tabRegister": "New patient",
+    "identifier": "Phone number or email",
+    "password": "Password",
+    "fullName": "Full name",
+    "phone": "Mobile number (e.g. +919876543210)",
+    "emailOptional": "Email (optional)",
+    "age": "Age (years)",
+    "sex": "Sex",
+    "preferredLanguage": "Preferred language",
+    "consentCheckbox": "I consent to RuralCare storing my profile and health records for Demo care workflows.",
+    "submitSignIn": "Sign in",
+    "submitRegister": "Create account",
+    "demoQuickTitle": "One-click Demo accounts",
+    "demoQuickSubtitle": "Fake Demo accounts for testing every role in development.",
+    "demoPatient": "Patient · Lakshmi Devi (Demo)",
+    "demoDoctorVerified": "Verified Doctor · Dr. Ananya Rao (Demo)",
+    "demoDoctorPending": "Pending Doctor · Dr. Meera Nair (Demo)",
+    "demoPharmacist": "Pharmacist · Suresh Patel (Demo)",
+    "demoRider": "Rider · Kiran Goud (Demo)",
+    "demoAdmin": "Admin · Priya Sharma (Demo)"
+  },
+  "admin": {
+    "title": "Admin · Doctor Verification",
+    "subtitle": "Verify registration numbers before doctors can appear to patients or issue prescriptions.",
+    "tabDoctors": "Doctor verification",
+    "tabUsers": "All users",
+    "tabAudit": "Audit log",
+    "registrationNumber": "Registration number",
+    "council": "Medical council",
+    "specialty": "Specialty",
+    "languages": "Languages",
+    "status": "Status",
+    "verifyBtn": "Verify doctor",
+    "suspendBtn": "Suspend",
+    "pendingBtn": "Mark pending",
+    "verifiedBy": "Verified by {name}",
+    "statuses": {
+      "VERIFIED": "Verified",
+      "PENDING": "Pending verification",
+      "SUSPENDED": "Suspended"
+    },
+    "forbiddenTitle": "Admin access required",
+    "forbiddenDesc": "Only users with the Admin role can verify doctors or view audit logs.",
+    "updatedSuccess": "Doctor verification status updated."
+  },
+  "emergency": {
+    "title": "Medical Emergency — Call 108",
+    "body": "If someone has chest pain, severe trouble breathing, heavy bleeding, seizures, or is unconscious, stop using this app and call 108 ambulance service right away.",
+    "dialNow": "Call 108 now",
+    "simulatedNote": "Simulated (Demo): On a phone this opens the emergency dialer for 108.",
+    "close": "Close"
+  },
+  "upcoming": {
+    "medicinesTitle": "Order medicines",
+    "medicinesDesc": "Safe medicine catalogue, COD and Payment Test Mode (Simulated) checkout, and pharmacist approval are scheduled for Phases 3–4.",
+    "scanTitle": "Scan a medicine",
+    "scanDesc": "Label OCR scanning with mandatory user confirmation before matching is scheduled for Phase 5.",
+    "backHome": "Back to Home"
+  },
+  "common": {
+    "loading": "Loading...",
+    "errorGeneric": "Something went wrong. Please try again."
+  }
+}
