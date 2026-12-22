@@ -45,3 +45,9 @@ medicinesRouter.get('/', async (req, res, next) => {
     next(err);
   }
 });
+
+medicinesRouter.all('*', (_req, res) => {
+  res.status(403).json({
+    error: 'Forbidden: only Admin users can modify the medicine catalogue or schedule classes.'
+  });
+});

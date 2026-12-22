@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingCart } from 'lucide-react';
+import { ScanLine, ShoppingCart } from 'lucide-react';
 import { api, type MedicineItem } from '../api/client';
 import { useCart } from '../cart/CartContext';
 import { useI18n } from '../i18n';
@@ -40,13 +40,22 @@ export const MedicinesPage: React.FC = () => {
           <p className="mt-2 text-base text-[#4B635E]">{t('medicines.subtitle')}</p>
         </div>
 
-        <Link
-          to="/cart"
-          className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#0B6B5D] px-5 py-3 text-base font-semibold text-white hover:bg-[#09584C]"
-        >
-          <ShoppingCart className="h-5 w-5" />
-          {t('medicines.goToCartBtn', { count: itemCount })}
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            to="/scan"
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-[#0B6B5D] bg-white px-5 py-3 text-base font-semibold text-[#0B6B5D] hover:bg-[#EAF3F1]"
+          >
+            <ScanLine className="h-5 w-5" aria-hidden="true" />
+            {t('scan.title')}
+          </Link>
+          <Link
+            to="/cart"
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#0B6B5D] px-5 py-3 text-base font-semibold text-white hover:bg-[#09584C]"
+          >
+            <ShoppingCart className="h-5 w-5" />
+            {t('medicines.goToCartBtn', { count: itemCount })}
+          </Link>
+        </div>
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row">

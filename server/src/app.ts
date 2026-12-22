@@ -12,6 +12,7 @@ import { consultationsRouter } from './routes/consultations.routes.js';
 import { doctorsRouter } from './routes/doctors.routes.js';
 import { familyRouter } from './routes/family.routes.js';
 import { medicinesRouter } from './routes/medicines.routes.js';
+import { ocrRouter } from './routes/ocr.routes.js';
 import { ordersRouter } from './routes/orders.routes.js';
 import { pharmacistRouter } from './routes/pharmacist.routes.js';
 import { prescriptionsRouter } from './routes/prescriptions.routes.js';
@@ -22,7 +23,18 @@ import { uploadsRouter } from './routes/uploads.routes.js';
 export function createApp() {
   const app = express();
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+          'script-src': ["'self'", "'wasm-unsafe-eval'"],
+          'worker-src': ["'self'", 'blob:'],
+          'img-src': ["'self'", 'data:', 'blob:']
+        }
+      }
+    })
+  );
   app.use(
     cors({
       origin: env.CLIENT_ORIGIN,
@@ -36,7 +48,7 @@ export function createApp() {
   app.get('/api/health', async (_req, res, next) => {
     try {
       await pool.query('SELECT 1');
-      res.json({ status: 'ok', database: 'connected', phase: 4, mode: 'demo' });
+      res.json({ status: 'ok', database: 'connected', phase: 5, mode: 'demo' });
     } catch (err) {
       next(err);
     }
@@ -50,6 +62,7 @@ export function createApp() {
   app.use('/api/consultations', consultationsRouter);
   app.use('/api/prescriptions', prescriptionsRouter);
   app.use('/api/medicines', medicinesRouter);
+  app.use('/api/ocr', ocrRouter);
   app.use('/api/uploads', uploadsRouter);
   app.use('/api/orders', ordersRouter);
   app.use('/api/pharmacist', pharmacistRouter);

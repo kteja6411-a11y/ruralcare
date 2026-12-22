@@ -326,6 +326,36 @@ export interface AdminUserItem {
   registration_number: string | null;
 }
 
+export interface SafetyEventItem {
+  id: string;
+  user_id: string | null;
+  user_name: string | null;
+  user_role: string | null;
+  event_type:
+    | 'EMERGENCY_108_TRIGGERED'
+    | 'SCHEDULE_X_BLOCKED'
+    | 'UNVERIFIED_DOCTOR_BLOCKED'
+    | 'INVALID_SUBSTITUTE_BLOCKED'
+    | 'OTP_FAILED_ATTEMPT';
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AdminMedicineItem extends MedicineItem {
+  is_active: boolean;
+  created_at?: string;
+}
+
+export interface OcrScanHistoryItem {
+  id: string;
+  confirmed_text: string;
+  user_confirmed: boolean;
+  confidence_score: string | null;
+  low_confidence: boolean;
+  source_type: 'UPLOAD' | 'CAMERA' | 'DEMO_PRESET';
+  confirmed_at: string;
+}
+
 export interface AuditLogItem {
   id: string;
   actor_user_id: string | null;
@@ -636,7 +666,80 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ reason })
     }),
-  getAdminAuditLogs: () => request<{ logs: AuditLogItem[] }>('/api/admin/audit-logs'),
+  updateAdminUserStatus: (userId: string, payload: { isActive: boolean; note?: string }) =>
+    request<{ user: { id: string; full_name: string; role: UserRole; is_active: boolean } }>(
+      `/api/admin/users/${userId}/status`,
+      { method: 'PATCH', body: JSON.stringify(payload) }
+    ),
+  getAdminMedicines: () => request<{ medicines: AdminMedicineItem[] }>('/api/admin/medicines'),
+  createAdminMedicine: (payload: {
+    brandName: string;
+    saltComposition: string;
+    strength: string;
+    dosageForm: string;
+    isGeneric: boolean;
+    scheduleClass: 'OTC' | 'H' | 'H1' | 'X' | 'NARCOTIC' | 'PSYCHOTROPIC';
+    priceInr: number;
+    stockQty: number;
+  }) =>
+    request<{ medicine: AdminMedicineItem }>('/api/admin/medicines', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  updateMedicineSchedule: (
+    medicineId: string,
+    payload: {
+      scheduleClass: 'OTC' | 'H' | 'H1' | 'X' | 'NARCOTIC' | 'PSYCHOTROPIC';
+      reason: string;
+    }
+  ) =>
+    request<{ medicine: AdminMedicineItem }>(`/api/admin/medicines/${medicineId}/schedule`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+  updateAdminMedicineMeta: (
+    medicineId: string,
+    payload: { priceInr?: number; stockQty?: number; isActive?: boolean }
+  ) =>
+    request<{ medicine: AdminMedicineItem }>(`/api/admin/medicines/${medicineId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    }),
+  getAdminAuditLogs: (action?: string) => {
+    const qs = action ? `?action=${encodeURIComponent(action)}` : '';
+    return request<{ logs: AuditLogItem[]; readOnly: boolean }>(`/api/admin/audit-logs${qs}`);
+  },
+  getAdminSafetyEvents: (eventType?: string) => {
+    const qs = eventType ? `?eventType=${encodeURIComponent(eventType)}` : '';
+    return request<{ events: SafetyEventItem[]; readOnly: boolean }>(
+      `/api/admin/safety-events${qs}`
+    );
+  },
+  confirmOcrScan: (payload: {
+    rawText: string;
+    confirmedText: string;
+    userConfirmed: true;
+    confidence?: number;
+    sourceType: 'UPLOAD' | 'CAMERA' | 'DEMO_PRESET';
+  }) =>
+    request<{
+      scan: {
+        id: string;
+        confirmedText: string;
+        confidence: number | null;
+        lowConfidence: boolean;
+        sourceType: string;
+        confirmedAt: string;
+      };
+      dosageAdviceProvided: boolean;
+      productMatchesProvided: boolean;
+      genericClaimsProvided: boolean;
+      safetyNotice: string;
+    }>('/api/ocr/confirm', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  getOcrScans: () => request<{ scans: OcrScanHistoryItem[] }>('/api/ocr/scans'),
   verifyDoctor: (
     userId: string,
     payload: {

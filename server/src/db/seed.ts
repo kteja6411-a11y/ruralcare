@@ -209,6 +209,17 @@ export async function runSeed(): Promise<void> {
            ('Morphirural Controlled (Demo)', 'Morphine Sulfate', '10 mg', 'tablet', FALSE, TRUE, 'NARCOTIC', 0.00, 0),
            ('AlpraxRural Controlled (Demo)', 'Alprazolam', '0.5 mg', 'tablet', FALSE, TRUE, 'PSYCHOTROPIC', 0.00, 0)`
       );
+    } else {
+      // Keep non-controlled Demo formulary stocked cleanly across repeated test/demo runs
+      await client.query(
+        `UPDATE medicines
+         SET stock_qty = 120
+         WHERE is_active = TRUE
+           AND is_blocked_controlled = FALSE
+           AND brand_name LIKE '%(Demo)'
+           AND brand_name NOT LIKE 'TestTemp%'
+           AND stock_qty < 50`
+      );
     }
 
     await client.query('COMMIT');

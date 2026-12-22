@@ -17,7 +17,7 @@ import { PrescribePage } from './pages/PrescribePage';
 import { PrescriptionPage } from './pages/PrescriptionPage';
 import { PreConsultSafetyPage } from './pages/PreConsultSafetyPage';
 import { RiderDashboardPage } from './pages/RiderDashboardPage';
-import { UpcomingPhasePage } from './pages/UpcomingPhasePage';
+import { ScanMedicinePage } from './pages/ScanMedicinePage';
 
 export default function App() {
   return (
@@ -37,15 +37,7 @@ export default function App() {
         <Route path="/cart" element={<CartCheckoutPage />} />
         <Route path="/orders" element={<MyOrdersPage />} />
         <Route path="/orders/:id" element={<OrderDetailPage />} />
-        <Route
-          path="/scan"
-          element={
-            <UpcomingPhasePage
-              titleKey="upcoming.scanTitle"
-              descKey="upcoming.scanDesc"
-            />
-          }
-        />
+        <Route path="/scan" element={<ScanMedicinePage />} />
         <Route path="/family" element={<FamilyPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/admin" element={<AdminDashboardPage />} />
