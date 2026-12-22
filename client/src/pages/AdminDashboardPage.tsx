@@ -4,6 +4,7 @@ import {
   api,
   ApiError,
   type AdminDoctorItem,
+  type AdminOrderSummary,
   type AdminUserItem,
   type AuditLogItem
 } from '../api/client';
@@ -14,9 +15,11 @@ export const AdminDashboardPage: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
   const { t } = useI18n();
 
-  const [tab, setTab] = useState<'doctors' | 'users' | 'audit'>('doctors');
+  const [tab, setTab] = useState<'doctors' | 'users' | 'orders' | 'audit'>('doctors');
   const [doctors, setDoctors] = useState<AdminDoctorItem[]>([]);
   const [users, setUsers] = useState<AdminUserItem[]>([]);
+  const [adminOrders, setAdminOrders] = useState<AdminOrderSummary[]>([]);
+  const [reissueReasons, setReissueReasons] = useState<Record<string, string>>({});
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [regEdits, setRegEdits] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -27,13 +30,15 @@ export const AdminDashboardPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [docRes, userRes, logRes] = await Promise.all([
+      const [docRes, userRes, ordRes, logRes] = await Promise.all([
         api.getAdminDoctors(),
         api.getAdminUsers(),
+        api.getAdminOrders(),
         api.getAdminAuditLogs()
       ]);
       setDoctors(docRes.doctors);
       setUsers(userRes.users);
+      setAdminOrders(ordRes.orders);
       setLogs(logRes.logs);
       const initialReg: Record<string, string> = {};
       for (const d of docRes.doctors) {
@@ -96,6 +101,19 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  const handleReissueOtp = async (orderId: string) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await api.reissueAdminOtp(orderId, (reissueReasons[orderId] ?? '').trim());
+      setReissueReasons((prev) => ({ ...prev, [orderId]: '' }));
+      setNotice(t('pharmacist.reissueOtpSuccess'));
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    }
+  };
+
   const statusBadgeClass = (status: string) => {
     if (status === 'VERIFIED') return 'bg-[#EAF3F1] text-[#0B6B5D] border-[#CBE0DC]';
     if (status === 'PENDING') return 'bg-[#FDF0D5] text-[#10231F] border-[#E5C98B]';
@@ -112,7 +130,7 @@ export const AdminDashboardPage: React.FC = () => {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {(['doctors', 'users', 'audit'] as const).map((tabKey) => (
+        {(['doctors', 'users', 'orders', 'audit'] as const).map((tabKey) => (
           <button
             key={tabKey}
             type="button"
@@ -127,7 +145,9 @@ export const AdminDashboardPage: React.FC = () => {
               ? t('admin.tabDoctors')
               : tabKey === 'users'
                 ? t('admin.tabUsers')
-                : t('admin.tabAudit')}
+                : tabKey === 'orders'
+                  ? t('admin.tabOtpLocks')
+                  : t('admin.tabAudit')}
           </button>
         ))}
       </div>
@@ -251,6 +271,53 @@ export const AdminDashboardPage: React.FC = () => {
               ))}
             </tbody>
           </table>
+        </div>
+      ) : tab === 'orders' ? (
+        <div className="space-y-3">
+          {adminOrders
+            .filter((o) => o.otp_attempts >= 5 || o.otp_reissued_at)
+            .map((o) => (
+              <div key={o.id} className="rounded-2xl border border-[#DCE6E3] bg-white p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-[#10231F]">
+                    Order #{o.order_number} · {o.patient_name}
+                  </p>
+                  <span className="rounded-xl border border-[#CBE0DC] bg-[#EAF3F1] px-3 py-1 text-xs font-semibold text-[#0B6B5D]">
+                    {o.status} · OTP attempts: {o.otp_attempts}/5
+                  </span>
+                </div>
+                {o.otp_reissued_at && o.otp_reissue_reason && (
+                  <p className="text-xs text-[#4B635E]">
+                    Last OTP reissued: {o.otp_reissue_reason}
+                  </p>
+                )}
+                {o.status === 'OUT_FOR_DELIVERY' && o.otp_attempts >= 5 && !o.is_rx_on_hold && (
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="text"
+                      placeholder={t('pharmacist.reissueReasonPlaceholder')}
+                      value={reissueReasons[o.id] ?? ''}
+                      onChange={(e) =>
+                        setReissueReasons((prev) => ({ ...prev, [o.id]: e.target.value }))
+                      }
+                      className="min-h-[44px] flex-1 rounded-xl border border-[#C6D8D4] px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleReissueOtp(o.id)}
+                      className="min-h-[44px] rounded-xl bg-[#0B6B5D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#09584C]"
+                    >
+                      {t('pharmacist.reissueOtpBtn')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          {adminOrders.filter((o) => o.otp_attempts >= 5 || o.otp_reissued_at).length === 0 && (
+            <div className="rounded-2xl border border-[#DCE6E3] bg-white p-6 text-sm text-[#4B635E]">
+              {t('admin.noOtpLocks')}
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-3">

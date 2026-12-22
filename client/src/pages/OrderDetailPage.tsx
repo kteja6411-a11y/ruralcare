@@ -1,8 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { PhoneCall, X } from 'lucide-react';
-import { api, ApiError, type OrderDetail, type OrderLineItem } from '../api/client';
+import {
+  api,
+  ApiError,
+  type OrderAlertItem,
+  type OrderDetail,
+  type OrderLineItem
+} from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { useCart } from '../cart/CartContext';
 import { useI18n } from '../i18n';
 
 const STEP_INDEX: Record<string, number> = {
@@ -14,13 +21,17 @@ const STEP_INDEX: Record<string, number> = {
 
 export const OrderDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
+  const { loadFromPrescription } = useCart();
   const { t } = useI18n();
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [items, setItems] = useState<OrderLineItem[]>([]);
+  const [alerts, setAlerts] = useState<OrderAlertItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [riderModalOpen, setRiderModalOpen] = useState(false);
   const [helpModalOpen, setHelpModalOpen] = useState(false);
@@ -33,6 +44,7 @@ export const OrderDetailPage: React.FC = () => {
       const res = await api.getOrder(id);
       setOrder(res.order);
       setItems(res.items);
+      setAlerts(res.alerts ?? []);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.errorGeneric'));
     } finally {
@@ -79,10 +91,13 @@ export const OrderDetailPage: React.FC = () => {
           ? t('tracking.titleApproved')
           : order.status === 'PHARMACIST_REJECTED'
             ? t('tracking.titleRejected')
-            : t('tracking.titlePlaced');
+            : order.status === 'CANCELLED'
+              ? t('tracking.titleCancelled')
+              : t('tracking.titlePlaced');
 
   const handleSubDecision = async (orderItemId: string, decision: 'ACCEPT' | 'DECLINE') => {
     setError(null);
+    setNotice(null);
     setSubmitting(true);
     try {
       await api.respondOrderSubstitution(order.id, { orderItemId, decision });
@@ -90,6 +105,41 @@ export const OrderDetailPage: React.FC = () => {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.errorGeneric'));
     } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const canCancelHeld =
+    order.is_rx_on_hold &&
+    order.status !== 'DELIVERED' &&
+    order.status !== 'CANCELLED' &&
+    order.status !== 'PHARMACIST_REJECTED';
+
+  const handleCancelOrder = async () => {
+    setError(null);
+    setNotice(null);
+    setSubmitting(true);
+    try {
+      await api.cancelOrder(order.id, 'Cancelled held order to reorder using updated prescription');
+      setNotice(t('tracking.cancelledSuccess'));
+      await loadOrder();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReorderLatestRx = async () => {
+    if (!order.latest_prescription_id) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const rxRes = await api.getPrescription(order.latest_prescription_id);
+      loadFromPrescription(rxRes.prescription.id, rxRes.items);
+      navigate('/cart');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.errorGeneric'));
       setSubmitting(false);
     }
   };
@@ -110,23 +160,68 @@ export const OrderDetailPage: React.FC = () => {
         </span>
       </div>
 
-      {order.is_rx_on_hold && (
+      {notice && (
         <div
-          role="alert"
-          className="rounded-2xl border border-[#E5C98B] bg-[#FDF0D5] p-5 space-y-3"
+          role="status"
+          className="rounded-xl border border-[#CBE0DC] bg-[#EAF3F1] p-4 text-sm font-semibold text-[#0B6B5D]"
         >
-          <h2 className="text-lg font-bold text-[#10231F]">{t('tracking.holdWarningTitle')}</h2>
-          <p className="text-sm text-[#10231F]">{order.rx_hold_reason}</p>
-          {order.latest_prescription_id && (
-            <Link
-              to={`/prescriptions/${order.latest_prescription_id}`}
-              className="inline-flex min-h-[44px] items-center rounded-xl bg-[#0B6B5D] px-4 py-2 text-sm font-semibold text-white"
-            >
-              {t('tracking.viewLatestRxBtn')}
-            </Link>
-          )}
+          {notice}
         </div>
       )}
+
+      {alerts.map((al) => (
+        <div
+          key={al.id}
+          role="alert"
+          className="rounded-2xl border border-[#E5C98B] bg-[#FDF0D5] p-5 space-y-1"
+        >
+          <p className="text-base font-bold text-[#10231F]">{al.title}</p>
+          <p className="text-sm text-[#10231F]">{al.message}</p>
+        </div>
+      ))}
+
+      {(order.is_rx_on_hold || order.status === 'CANCELLED' || order.status === 'PHARMACIST_REJECTED') &&
+        (order.rx_hold_reason || order.latest_prescription_id) && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-[#E5C98B] bg-[#FDF0D5] p-5 space-y-3"
+          >
+            <h2 className="text-lg font-bold text-[#10231F]">{t('tracking.holdWarningTitle')}</h2>
+            {order.rx_hold_reason && (
+              <p className="text-sm text-[#10231F]">{order.rx_hold_reason}</p>
+            )}
+            <div className="flex flex-wrap gap-3">
+              {canCancelHeld && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleCancelOrder()}
+                  className="min-h-[44px] rounded-xl border border-[#10231F] bg-white px-4 py-2 text-sm font-semibold text-[#10231F] hover:bg-[#F6FAF9] disabled:opacity-50"
+                >
+                  {t('tracking.cancelHeldBtn')}
+                </button>
+              )}
+              {order.latest_prescription_id && (
+                <>
+                  <Link
+                    to={`/prescriptions/${order.latest_prescription_id}`}
+                    className="inline-flex min-h-[44px] items-center rounded-xl border border-[#0B6B5D] bg-white px-4 py-2 text-sm font-semibold text-[#0B6B5D]"
+                  >
+                    {t('tracking.viewLatestRxBtn')}
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleReorderLatestRx()}
+                    className="min-h-[44px] rounded-xl bg-[#0B6B5D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#09584C] disabled:opacity-50"
+                  >
+                    {t('tracking.reorderNewRxBtn')}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
       {order.status === 'PHARMACIST_REJECTED' && order.pharmacist_note && (
         <div role="alert" className="rounded-2xl border border-[#E5C98B] bg-[#FDF0D5] p-5">

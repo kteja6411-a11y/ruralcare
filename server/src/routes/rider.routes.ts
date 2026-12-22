@@ -30,6 +30,12 @@ riderRouter.get('/orders', async (req, res, next) => {
          o.payment_status,
          o.total_inr,
          o.otp_attempts,
+         o.is_rx_on_hold,
+         o.post_dispatch_hold,
+         CASE
+           WHEN o.is_rx_on_hold THEN 'Delivery paused: prescription update requires pharmacist review before handover.'
+           ELSE NULL
+         END AS hold_notice,
          o.dispatched_at,
          o.delivered_at,
          o.created_at,
@@ -38,7 +44,7 @@ riderRouter.get('/orders', async (req, res, next) => {
        FROM orders o
        INNER JOIN users pat ON pat.id = o.patient_user_id
        WHERE o.rider_user_id = $1
-         AND o.is_rx_on_hold = FALSE
+         AND (o.is_rx_on_hold = FALSE OR o.post_dispatch_hold = TRUE)
          AND o.status IN ('PHARMACIST_APPROVED', 'OUT_FOR_DELIVERY', 'DELIVERED')
        ORDER BY
          CASE o.status
@@ -180,7 +186,9 @@ riderRouter.post('/orders/:id/confirm-delivery', async (req, res, next) => {
     }
     if (order.is_rx_on_hold) {
       await client.query('ROLLBACK');
-      res.status(409).json({ error: 'Order is currently on hold' });
+      res.status(409).json({
+        error: 'Delivery paused: prescription was corrected after dispatch. Awaiting pharmacist review.'
+      });
       return;
     }
     if (order.status !== 'OUT_FOR_DELIVERY') {

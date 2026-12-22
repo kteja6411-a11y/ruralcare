@@ -4,6 +4,7 @@ import {
   api,
   ApiError,
   type MedicineItem,
+  type OrderAlertItem,
   type PharmacistOrderItem,
   type RiderUserSummary
 } from '../api/client';
@@ -15,9 +16,12 @@ export const PharmacistDashboardPage: React.FC = () => {
   const { t } = useI18n();
 
   const [orders, setOrders] = useState<PharmacistOrderItem[]>([]);
+  const [alerts, setAlerts] = useState<OrderAlertItem[]>([]);
   const [riders, setRiders] = useState<RiderUserSummary[]>([]);
   const [selectedRiders, setSelectedRiders] = useState<Record<string, string>>({});
   const [rejectNotes, setRejectNotes] = useState<Record<string, string>>({});
+  const [holdReviewNotes, setHoldReviewNotes] = useState<Record<string, string>>({});
+  const [reissueReasons, setReissueReasons] = useState<Record<string, string>>({});
 
   const [openSubItem, setOpenSubItem] = useState<{ orderId: string; orderItemId: string } | null>(
     null
@@ -39,6 +43,7 @@ export const PharmacistDashboardPage: React.FC = () => {
         api.getPharmacistRiders()
       ]);
       setOrders(ordRes.orders);
+      setAlerts((ordRes.alerts ?? []).filter((a) => !a.is_acknowledged));
       setRiders(ridRes.riders);
 
       if (ridRes.riders[0]) {
@@ -132,6 +137,41 @@ export const PharmacistDashboardPage: React.FC = () => {
     }
   };
 
+  const handleReviewHold = async (
+    orderId: string,
+    decision: 'CLEAR_FOR_DELIVERY' | 'RECALL_REJECT'
+  ) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await api.reviewPostDispatchHold(orderId, {
+        decision,
+        note: (holdReviewNotes[orderId] ?? '').trim()
+      });
+      setNotice(
+        decision === 'CLEAR_FOR_DELIVERY'
+          ? t('pharmacist.clearedHoldNotice')
+          : t('pharmacist.recalledHoldNotice')
+      );
+      await loadQueue();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    }
+  };
+
+  const handleReissueOtp = async (orderId: string) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await api.reissuePharmacistOtp(orderId, (reissueReasons[orderId] ?? '').trim());
+      setReissueReasons((prev) => ({ ...prev, [orderId]: '' }));
+      setNotice(t('pharmacist.reissueOtpSuccess'));
+      await loadQueue();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.errorGeneric'));
+    }
+  };
+
   return (
     <section aria-labelledby="pharm-heading" className="space-y-6">
       <div>
@@ -152,6 +192,17 @@ export const PharmacistDashboardPage: React.FC = () => {
           {error}
         </div>
       )}
+
+      {alerts.map((al) => (
+        <div
+          key={al.id}
+          role="alert"
+          className="rounded-2xl border-2 border-[#E5C98B] bg-[#FDF0D5] p-4 space-y-1"
+        >
+          <p className="text-base font-bold text-[#10231F]">{al.title}</p>
+          <p className="text-sm text-[#10231F]">{al.message}</p>
+        </div>
+      ))}
 
       {orders.length === 0 ? (
         <div className="rounded-2xl border border-[#DCE6E3] bg-white p-6 text-base text-[#4B635E]">
@@ -204,6 +255,15 @@ export const PharmacistDashboardPage: React.FC = () => {
                       {order.rx_doctor_reg ? ` · ${order.rx_doctor_reg}` : ''}
                     </Link>
                   )}
+                  {order.latest_prescription_id &&
+                    order.latest_prescription_id !== order.prescription_id && (
+                      <Link
+                        to={`/prescriptions/${order.latest_prescription_id}`}
+                        className="rounded-xl bg-[#0B6B5D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#09584C]"
+                      >
+                        {t('pharmacist.viewLatestRx', { version: order.latest_rx_version ?? '' })}
+                      </Link>
+                    )}
                   {order.uploaded_rx_id && (
                     <a
                       href={`/api/orders/${order.id}/uploaded-prescription`}
@@ -355,6 +415,67 @@ export const PharmacistDashboardPage: React.FC = () => {
                     </div>
                   </div>
                 )}
+
+                {order.status === 'OUT_FOR_DELIVERY' && order.is_rx_on_hold && (
+                  <div className="rounded-xl border border-[#E5C98B] bg-[#FDF0D5] p-4 space-y-3">
+                    <p className="text-sm font-bold text-[#10231F]">
+                      {t('pharmacist.postDispatchReviewTitle')}
+                    </p>
+                    <input
+                      type="text"
+                      placeholder={t('pharmacist.postDispatchNotePlaceholder')}
+                      value={holdReviewNotes[order.id] ?? ''}
+                      onChange={(e) =>
+                        setHoldReviewNotes((prev) => ({ ...prev, [order.id]: e.target.value }))
+                      }
+                      className="min-h-[44px] w-full rounded-xl border border-[#C6D8D4] bg-white px-3 py-2 text-sm"
+                    />
+                    <div className="flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        onClick={() => void handleReviewHold(order.id, 'CLEAR_FOR_DELIVERY')}
+                        className="min-h-[44px] rounded-xl bg-[#0B6B5D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#09584C]"
+                      >
+                        {t('pharmacist.clearHoldBtn')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleReviewHold(order.id, 'RECALL_REJECT')}
+                        className="min-h-[44px] rounded-xl border border-[#10231F] bg-white px-4 py-2 text-sm font-semibold text-[#10231F]"
+                      >
+                        {t('pharmacist.recallHoldBtn')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {order.status === 'OUT_FOR_DELIVERY' &&
+                  !order.is_rx_on_hold &&
+                  order.otp_attempts >= 5 && (
+                    <div className="rounded-xl border border-[#E5C98B] bg-[#FDF0D5] p-4 space-y-3">
+                      <p className="text-sm font-bold text-[#10231F]">
+                        {t('pharmacist.otpLockedTitle')}
+                      </p>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <input
+                          type="text"
+                          placeholder={t('pharmacist.reissueReasonPlaceholder')}
+                          value={reissueReasons[order.id] ?? ''}
+                          onChange={(e) =>
+                            setReissueReasons((prev) => ({ ...prev, [order.id]: e.target.value }))
+                          }
+                          className="min-h-[44px] flex-1 rounded-xl border border-[#C6D8D4] bg-white px-3 py-2 text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleReissueOtp(order.id)}
+                          className="min-h-[44px] rounded-xl bg-[#0B6B5D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#09584C]"
+                        >
+                          {t('pharmacist.reissueOtpBtn')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
               </article>
             );
           })}

@@ -38,6 +38,10 @@ const subDecisionSchema = z.object({
   decision: z.enum(['ACCEPT', 'DECLINE'])
 });
 
+const cancelOrderSchema = z.object({
+  reason: z.string().trim().max(300).optional()
+});
+
 ordersRouter.post('/', requireRole('patient'), async (req, res, next) => {
   const parsed = createOrderSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -299,7 +303,7 @@ ordersRouter.get('/', requireRole('patient'), async (req, res, next) => {
   try {
     const result = await pool.query(
       `SELECT
-         id, order_number, status, requires_pharmacist_approval, is_rx_on_hold, rx_hold_reason,
+         id, order_number, status, requires_pharmacist_approval, is_rx_on_hold, post_dispatch_hold, rx_hold_reason,
          payment_method, payment_status, total_inr, delivery_address,
          delivery_phone, prescription_id, uploaded_rx_id, created_at
        FROM orders
@@ -370,6 +374,14 @@ ordersRouter.get('/:id', requireRole('patient'), async (req, res, next) => {
       [idCheck.data]
     );
 
+    const alertsRes = await pool.query(
+      `SELECT id, alert_type, title, message, is_acknowledged, created_at
+       FROM order_alerts
+       WHERE order_id = $1 AND target_role = 'patient'
+       ORDER BY created_at DESC`,
+      [idCheck.data]
+    );
+
     const otpUsed = Boolean(order.otp_verified_at) || order.status === 'DELIVERED';
     const deliveryCode = otpUsed ? null : decryptOtp(order.otp_encrypted as string);
     const { otp_hmac: _h, otp_encrypted: _e, ...safeOrder } = order;
@@ -380,10 +392,148 @@ ordersRouter.get('/:id', requireRole('patient'), async (req, res, next) => {
         delivery_code: deliveryCode,
         otp_used: otpUsed
       },
-      items: itemsRes.rows
+      items: itemsRes.rows,
+      alerts: alertsRes.rows
     });
   } catch (err) {
     next(err);
+  }
+});
+
+// Patient cancels a held order (or unshipped ORDER_PLACED order) so they can reorder cleanly using a corrected prescription
+ordersRouter.post('/:id/cancel', requireRole('patient'), async (req, res, next) => {
+  const idCheck = uuidSchema.safeParse(req.params.id);
+  if (!idCheck.success) {
+    res.status(400).json({ error: 'Invalid order id' });
+    return;
+  }
+
+  const parsed = cancelOrderSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid cancel payload' });
+    return;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const orderRes = await client.query<{
+      id: string;
+      patient_user_id: string;
+      status: string;
+      is_rx_on_hold: boolean;
+      prescription_id: string | null;
+    }>(
+      `SELECT id, patient_user_id, status, is_rx_on_hold, prescription_id
+       FROM orders
+       WHERE id = $1
+       FOR UPDATE`,
+      [idCheck.data]
+    );
+    const order = orderRes.rows[0];
+    if (!order) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+    if (order.patient_user_id !== req.user!.id) {
+      await client.query('ROLLBACK');
+      res.status(403).json({ error: 'Forbidden: cannot cancel another patient order' });
+      return;
+    }
+    if (order.status === 'DELIVERED' || order.status === 'CANCELLED' || order.status === 'PHARMACIST_REJECTED') {
+      await client.query('ROLLBACK');
+      res.status(409).json({ error: `Order cannot be cancelled from status ${order.status}` });
+      return;
+    }
+    if (!order.is_rx_on_hold && order.status !== 'ORDER_PLACED') {
+      await client.query('ROLLBACK');
+      res.status(409).json({
+        error: 'Only held orders or pending orders not yet approved can be cancelled'
+      });
+      return;
+    }
+
+    const itemsRes = await client.query<{
+      medicine_id: string;
+      quantity: number;
+      substituted_medicine_id: string | null;
+      substitution_status: string;
+    }>(
+      `SELECT medicine_id, quantity, substituted_medicine_id, substitution_status
+       FROM order_items
+       WHERE order_id = $1`,
+      [order.id]
+    );
+
+    for (const item of itemsRes.rows) {
+      const restoreMedId =
+        item.substitution_status === 'ACCEPTED_BY_PATIENT' && item.substituted_medicine_id
+          ? item.substituted_medicine_id
+          : item.medicine_id;
+      await client.query('UPDATE medicines SET stock_qty = stock_qty + $1 WHERE id = $2', [
+        item.quantity,
+        restoreMedId
+      ]);
+    }
+
+    const reasonText =
+      parsed.data.reason?.trim() ||
+      (order.is_rx_on_hold ? 'Cancelled held order to reorder using updated prescription' : 'Cancelled by patient');
+
+    const updated = await client.query<{ id: string; order_number: string; status: string; cancelled_at: string }>(
+      `UPDATE orders
+       SET
+         status = 'CANCELLED',
+         cancelled_at = NOW(),
+         cancellation_reason = $1
+       WHERE id = $2
+       RETURNING id, order_number, status, cancelled_at`,
+      [reasonText, order.id]
+    );
+
+    await client.query(
+      `UPDATE order_alerts
+       SET is_acknowledged = TRUE, acknowledged_by = $1, acknowledged_at = NOW()
+       WHERE order_id = $2 AND is_acknowledged = FALSE`,
+      [req.user!.id, order.id]
+    );
+
+    let latestPrescriptionId: string | null = null;
+    if (order.prescription_id) {
+      const latestRxRes = await client.query<{ id: string }>(
+        `SELECT p2.id
+         FROM prescriptions p1
+         INNER JOIN prescriptions p2 ON p2.consultation_id = p1.consultation_id AND p2.is_latest = TRUE
+         WHERE p1.id = $1
+         LIMIT 1`,
+        [order.prescription_id]
+      );
+      latestPrescriptionId = latestRxRes.rows[0]?.id ?? null;
+    }
+
+    await client.query('COMMIT');
+
+    await recordAudit({
+      actorUserId: req.user!.id,
+      actorRole: 'patient',
+      action: 'ORDER_CANCELLED_BY_PATIENT',
+      entityType: 'order',
+      entityId: order.id,
+      metadata: {
+        wasHeld: order.is_rx_on_hold,
+        reason: reasonText,
+        latestPrescriptionId
+      }
+    });
+
+    res.json({ order: updated.rows[0], latestPrescriptionId });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
   }
 });
 

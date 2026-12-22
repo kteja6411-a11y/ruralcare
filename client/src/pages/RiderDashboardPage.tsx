@@ -171,7 +171,11 @@ export const RiderDashboardPage: React.FC = () => {
               )}
 
               {o.status === 'OUT_FOR_DELIVERY' && (
-                o.otp_attempts >= 5 ? (
+                o.is_rx_on_hold ? (
+                  <div role="alert" className="rounded-xl border border-[#E5C98B] bg-[#FDF0D5] p-3 text-sm font-semibold">
+                    {o.hold_notice ?? t('rider.holdPausedNotice')}
+                  </div>
+                ) : o.otp_attempts >= 5 ? (
                   <div role="alert" className="rounded-xl border border-[#E5C98B] bg-[#FDF0D5] p-3 text-sm font-semibold">
                     {t('rider.lockedNotice')}
                   </div>

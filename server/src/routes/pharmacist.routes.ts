@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { requireRole } from '../middleware/rbac.js';
 import { recordAudit, recordSafetyEvent } from '../services/audit.js';
+import { reissueLockedOrderOtp } from '../services/otpReissue.js';
 
 export const pharmacistRouter = Router();
 
@@ -23,6 +24,15 @@ const decisionSchema = z.object({
   decision: z.enum(['APPROVE', 'REJECT']),
   riderUserId: z.string().uuid().optional(),
   note: z.string().trim().max(400).optional()
+});
+
+const reviewHoldSchema = z.object({
+  decision: z.enum(['CLEAR_FOR_DELIVERY', 'RECALL_REJECT']),
+  note: z.string().trim().min(3, 'Review note is required').max(400)
+});
+
+const reissueOtpSchema = z.object({
+  reason: z.string().trim().min(3, 'Reason is required').max(300)
 });
 
 pharmacistRouter.use(requireRole('pharmacist'));
@@ -47,13 +57,25 @@ pharmacistRouter.get('/orders', async (_req, res, next) => {
       `SELECT
          o.id, o.order_number, o.patient_user_id, o.prescription_id, o.uploaded_rx_id,
          o.requires_pharmacist_approval, o.status, o.payment_method, o.payment_status,
-         o.total_inr, o.delivery_address, o.delivery_phone, o.is_rx_on_hold, o.rx_hold_reason,
+         o.total_inr, o.delivery_address, o.delivery_phone, o.is_rx_on_hold, o.post_dispatch_hold,
+         o.rx_hold_reason, o.rx_hold_reviewed_at, o.rx_hold_review_note,
+         o.otp_attempts, o.otp_reissued_at, o.otp_reissue_reason,
          o.pharmacist_user_id, o.pharmacist_note, o.pharmacist_decided_at, o.rider_user_id,
          o.created_at,
          pat.full_name AS patient_name,
          rx.version AS rx_version,
          rx.is_latest AS rx_is_latest,
          rx.doctor_reg_snapshot AS rx_doctor_reg,
+         (
+           SELECT p2.id FROM prescriptions p2
+           WHERE p2.consultation_id = rx.consultation_id AND p2.is_latest = TRUE
+           LIMIT 1
+         ) AS latest_prescription_id,
+         (
+           SELECT p2.version FROM prescriptions p2
+           WHERE p2.consultation_id = rx.consultation_id AND p2.is_latest = TRUE
+           LIMIT 1
+         ) AS latest_rx_version,
          doc.full_name AS rx_doctor_name,
          rider.full_name AS rider_name
        FROM orders o
@@ -62,11 +84,12 @@ pharmacistRouter.get('/orders', async (_req, res, next) => {
        LEFT JOIN users doc ON doc.id = rx.doctor_user_id
        LEFT JOIN users rider ON rider.id = o.rider_user_id
        ORDER BY
-         CASE o.status
-           WHEN 'ORDER_PLACED' THEN 0
-           WHEN 'PHARMACIST_APPROVED' THEN 1
-           WHEN 'OUT_FOR_DELIVERY' THEN 2
-           WHEN 'DELIVERED' THEN 3
+         CASE
+           WHEN o.post_dispatch_hold = TRUE AND o.is_rx_on_hold = TRUE THEN -1
+           WHEN o.status = 'ORDER_PLACED' THEN 0
+           WHEN o.status = 'PHARMACIST_APPROVED' THEN 1
+           WHEN o.status = 'OUT_FOR_DELIVERY' THEN 2
+           WHEN o.status = 'DELIVERED' THEN 3
            ELSE 4
          END,
          o.created_at DESC
@@ -106,7 +129,17 @@ pharmacistRouter.get('/orders', async (_req, res, next) => {
       items: itemsByOrder.get(o.id as string) ?? []
     }));
 
-    res.json({ orders: enriched });
+    const alertsRes = await pool.query(
+      `SELECT oa.id, oa.order_id, oa.alert_type, oa.title, oa.message, oa.is_acknowledged, oa.created_at,
+              o.order_number
+       FROM order_alerts oa
+       INNER JOIN orders o ON o.id = oa.order_id
+       WHERE oa.target_role = 'pharmacist'
+       ORDER BY oa.is_acknowledged ASC, oa.created_at DESC
+       LIMIT 40`
+    );
+
+    res.json({ orders: enriched, alerts: alertsRes.rows });
   } catch (err) {
     next(err);
   }
@@ -567,5 +600,206 @@ pharmacistRouter.post('/orders/:id/decision', async (req, res, next) => {
     next(err);
   } finally {
     client.release();
+  }
+});
+
+// Pharmacist reviews an already-dispatched order paused by a post-dispatch prescription correction
+pharmacistRouter.post('/orders/:id/review-hold', async (req, res, next) => {
+  const idCheck = uuidSchema.safeParse(req.params.id);
+  if (!idCheck.success) {
+    res.status(400).json({ error: 'Invalid order id' });
+    return;
+  }
+
+  const parsed = reviewHoldSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Decision and review note (3+ chars) are required' });
+    return;
+  }
+
+  const d = parsed.data;
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    const orderRes = await client.query<{
+      id: string;
+      order_number: string;
+      patient_user_id: string;
+      status: string;
+      is_rx_on_hold: boolean;
+      post_dispatch_hold: boolean;
+    }>(
+      `SELECT id, order_number, patient_user_id, status, is_rx_on_hold, post_dispatch_hold
+       FROM orders
+       WHERE id = $1
+       FOR UPDATE`,
+      [idCheck.data]
+    );
+    const order = orderRes.rows[0];
+    if (!order) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'Order not found' });
+      return;
+    }
+    if (order.status !== 'OUT_FOR_DELIVERY' || !order.is_rx_on_hold) {
+      await client.query('ROLLBACK');
+      res.status(409).json({
+        error: 'Post-dispatch hold review applies only to OUT_FOR_DELIVERY orders currently on hold'
+      });
+      return;
+    }
+
+    if (d.decision === 'CLEAR_FOR_DELIVERY') {
+      const updated = await client.query(
+        `UPDATE orders
+         SET
+           is_rx_on_hold = FALSE,
+           rx_hold_reviewed_at = NOW(),
+           rx_hold_reviewed_by = $1,
+           rx_hold_review_note = $2
+         WHERE id = $3
+         RETURNING id, status, is_rx_on_hold, rx_hold_reviewed_at, rx_hold_review_note`,
+        [req.user!.id, d.note, order.id]
+      );
+
+      await client.query(
+        `UPDATE order_alerts
+         SET is_acknowledged = TRUE, acknowledged_by = $1, acknowledged_at = NOW()
+         WHERE order_id = $2 AND target_role = 'pharmacist' AND is_acknowledged = FALSE`,
+        [req.user!.id, order.id]
+      );
+
+      await client.query(
+        `INSERT INTO order_alerts (order_id, target_role, target_user_id, alert_type, title, message)
+         VALUES ($1, 'patient', $2, 'POST_DISPATCH_CLEARED', $3, $4)`,
+        [
+          order.id,
+          order.patient_user_id,
+          `Delivery cleared for Order #${order.order_number}`,
+          `Pharmacist reviewed the updated prescription and cleared Order #${order.order_number} for delivery handover: ${d.note}`
+        ]
+      );
+
+      await client.query('COMMIT');
+
+      await recordAudit({
+        actorUserId: req.user!.id,
+        actorRole: 'pharmacist',
+        action: 'PHARMACIST_CLEARED_POST_DISPATCH_HOLD',
+        entityType: 'order',
+        entityId: order.id,
+        metadata: { note: d.note }
+      });
+
+      res.json({ order: updated.rows[0] });
+      return;
+    }
+
+    // RECALL_REJECT: recall packet and mark PHARMACIST_REJECTED; restore inventory
+    const itemsRes = await client.query<{
+      medicine_id: string;
+      quantity: number;
+      substituted_medicine_id: string | null;
+      substitution_status: string;
+    }>(
+      `SELECT medicine_id, quantity, substituted_medicine_id, substitution_status
+       FROM order_items
+       WHERE order_id = $1`,
+      [order.id]
+    );
+    for (const item of itemsRes.rows) {
+      const stockMedId =
+        item.substitution_status === 'ACCEPTED_BY_PATIENT' && item.substituted_medicine_id
+          ? item.substituted_medicine_id
+          : item.medicine_id;
+      await client.query('UPDATE medicines SET stock_qty = stock_qty + $1 WHERE id = $2', [
+        item.quantity,
+        stockMedId
+      ]);
+    }
+
+    const updated = await client.query(
+      `UPDATE orders
+       SET
+         status = 'PHARMACIST_REJECTED',
+         pharmacist_user_id = $1,
+         pharmacist_note = $2,
+         pharmacist_decided_at = NOW(),
+         rx_hold_reviewed_at = NOW(),
+         rx_hold_reviewed_by = $1,
+         rx_hold_review_note = $2
+       WHERE id = $3
+       RETURNING id, status, is_rx_on_hold, pharmacist_note, rx_hold_reviewed_at, rx_hold_review_note`,
+      [req.user!.id, d.note, order.id]
+    );
+
+    await client.query(
+      `UPDATE order_alerts
+       SET is_acknowledged = TRUE, acknowledged_by = $1, acknowledged_at = NOW()
+       WHERE order_id = $2 AND target_role = 'pharmacist' AND is_acknowledged = FALSE`,
+      [req.user!.id, order.id]
+    );
+
+    await client.query(
+      `INSERT INTO order_alerts (order_id, target_role, target_user_id, alert_type, title, message)
+       VALUES ($1, 'patient', $2, 'POST_DISPATCH_RECALLED', $3, $4)`,
+      [
+        order.id,
+        order.patient_user_id,
+        `Order #${order.order_number} recalled after prescription correction`,
+        `Pharmacist reviewed your corrected prescription and recalled Order #${order.order_number}: ${d.note}. Please reorder using your updated prescription.`
+      ]
+    );
+
+    await client.query('COMMIT');
+
+    await recordAudit({
+      actorUserId: req.user!.id,
+      actorRole: 'pharmacist',
+      action: 'PHARMACIST_RECALLED_DISPATCHED_ORDER',
+      entityType: 'order',
+      entityId: order.id,
+      metadata: { note: d.note }
+    });
+
+    res.json({ order: updated.rows[0] });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
+  }
+});
+
+// Issue a fresh delivery OTP after 5-attempt lockout with a logged reason
+pharmacistRouter.post('/orders/:id/reissue-otp', async (req, res, next) => {
+  try {
+    const idCheck = uuidSchema.safeParse(req.params.id);
+    if (!idCheck.success) {
+      res.status(400).json({ error: 'Invalid order id' });
+      return;
+    }
+
+    const parsed = reissueOtpSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'A clear reason (3-300 characters) is required' });
+      return;
+    }
+
+    const result = await reissueLockedOrderOtp({
+      orderId: idCheck.data,
+      actorUserId: req.user!.id,
+      actorRole: 'pharmacist',
+      reason: parsed.data.reason
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ order: result.order });
+  } catch (err) {
+    next(err);
   }
 });

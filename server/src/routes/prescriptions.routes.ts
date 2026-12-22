@@ -416,21 +416,49 @@ prescriptionsRouter.post('/:id/correction', requireRole('doctor'), async (req, r
       );
     }
 
-    // Hold any unshipped orders linked to older prescription versions of this consultation
+    // Hold ALL un-delivered active orders (unshipped AND already out for delivery) linked to older Rx versions
     const holdReason = `Prescription superseded by Version ${nextVersion}: ${d.correctionReason}`;
-    const heldOrdersRes = await client.query<{ id: string }>(
+    const heldOrdersRes = await client.query<{
+      id: string;
+      order_number: string;
+      status: string;
+      patient_user_id: string;
+    }>(
       `UPDATE orders
        SET
          is_rx_on_hold = TRUE,
          rx_hold_reason = $1,
+         post_dispatch_hold = CASE WHEN status = 'OUT_FOR_DELIVERY' THEN TRUE ELSE post_dispatch_hold END,
+         rx_hold_reviewed_at = NULL,
+         rx_hold_reviewed_by = NULL,
+         rx_hold_review_note = NULL,
          status = CASE WHEN status = 'PHARMACIST_APPROVED' THEN 'ORDER_PLACED' ELSE status END
        WHERE prescription_id IN (
          SELECT id FROM prescriptions WHERE consultation_id = $2 AND id <> $3
        )
-         AND status IN ('ORDER_PLACED', 'PHARMACIST_APPROVED')
-       RETURNING id`,
+         AND status IN ('ORDER_PLACED', 'PHARMACIST_APPROVED', 'OUT_FOR_DELIVERY')
+       RETURNING id, order_number, status, patient_user_id`,
       [holdReason, target.consultation_id, newRxId]
     );
+
+    for (const held of heldOrdersRes.rows) {
+      if (held.status === 'OUT_FOR_DELIVERY') {
+        await client.query(
+          `INSERT INTO order_alerts (order_id, target_role, target_user_id, alert_type, title, message)
+           VALUES
+             ($1, 'pharmacist', NULL, 'POST_DISPATCH_RX_CORRECTED', $2, $3),
+             ($1, 'patient', $4, 'POST_DISPATCH_RX_CORRECTED', $5, $6)`,
+          [
+            held.id,
+            `URGENT: Dispatched Order #${held.order_number} prescription updated`,
+            `Doctor issued prescription Version ${nextVersion} (${d.correctionReason}) while Order #${held.order_number} is out for delivery. Handover confirmation is stopped until you review this order.`,
+            held.patient_user_id,
+            `Prescription updated while Order #${held.order_number} is out for delivery`,
+            `Your doctor issued prescription Version ${nextVersion} after dispatch. Delivery OTP confirmation is paused until a pharmacist reviews your updated prescription.`
+          ]
+        );
+      }
+    }
 
     await client.query('COMMIT');
 
@@ -438,10 +466,17 @@ prescriptionsRouter.post('/:id/correction', requireRole('doctor'), async (req, r
       await recordAudit({
         actorUserId: req.user!.id,
         actorRole: 'doctor',
-        action: 'ORDER_HELD_PRESCRIPTION_SUPERSEDED',
+        action:
+          held.status === 'OUT_FOR_DELIVERY'
+            ? 'ORDER_DISPATCHED_HOLD_PRESCRIPTION_SUPERSEDED'
+            : 'ORDER_HELD_PRESCRIPTION_SUPERSEDED',
         entityType: 'order',
         entityId: held.id,
-        metadata: { newPrescriptionId: newRxId, newVersion: nextVersion }
+        metadata: {
+          newPrescriptionId: newRxId,
+          newVersion: nextVersion,
+          heldWhileStatus: held.status
+        }
       });
     }
 

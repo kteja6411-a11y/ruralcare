@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { requireRole } from '../middleware/rbac.js';
 import { recordAudit } from '../services/audit.js';
+import { reissueLockedOrderOtp } from '../services/otpReissue.js';
 
 export const adminRouter = Router();
 
@@ -13,6 +14,10 @@ const verifyDoctorSchema = z.object({
   registrationNumber: z.string().trim().min(3).max(60).optional(),
   registrationCouncil: z.string().trim().min(3).max(120).optional(),
   note: z.string().trim().max(300).optional()
+});
+
+const reissueOtpSchema = z.object({
+  reason: z.string().trim().min(3, 'Reason is required').max(300)
 });
 
 adminRouter.use(requireRole('admin'));
@@ -163,6 +168,59 @@ adminRouter.patch('/doctors/:userId/verify', async (req, res, next) => {
     });
 
     res.json({ doctorProfile: updated.rows[0] });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.get('/orders', async (_req, res, next) => {
+  try {
+    const result = await pool.query(
+      `SELECT
+         o.id, o.order_number, o.status, o.is_rx_on_hold, o.post_dispatch_hold,
+         o.otp_attempts, o.otp_reissued_at, o.otp_reissue_reason,
+         o.payment_method, o.payment_status, o.total_inr, o.created_at,
+         pat.full_name AS patient_name,
+         rider.full_name AS rider_name
+       FROM orders o
+       INNER JOIN users pat ON pat.id = o.patient_user_id
+       LEFT JOIN users rider ON rider.id = o.rider_user_id
+       ORDER BY
+         CASE WHEN o.otp_attempts >= 5 AND o.status = 'OUT_FOR_DELIVERY' THEN 0 ELSE 1 END,
+         o.created_at DESC
+       LIMIT 100`
+    );
+    res.json({ orders: result.rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/orders/:id/reissue-otp', async (req, res, next) => {
+  try {
+    const idCheck = uuidSchema.safeParse(req.params.id);
+    if (!idCheck.success) {
+      res.status(400).json({ error: 'Invalid order id' });
+      return;
+    }
+
+    const parsed = reissueOtpSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'A clear reason (3-300 characters) is required' });
+      return;
+    }
+
+    const result = await reissueLockedOrderOtp({
+      orderId: idCheck.data,
+      actorUserId: req.user!.id,
+      actorRole: 'admin',
+      reason: parsed.data.reason
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ order: result.order });
   } catch (err) {
     next(err);
   }

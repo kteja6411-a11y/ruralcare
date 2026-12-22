@@ -154,6 +154,21 @@ export interface PrescriptionVersionSummary {
   correction_reason: string | null;
 }
 
+export interface OrderAlertItem {
+  id: string;
+  order_id?: string;
+  order_number?: string;
+  alert_type:
+    | 'POST_DISPATCH_RX_CORRECTED'
+    | 'POST_DISPATCH_CLEARED'
+    | 'POST_DISPATCH_RECALLED'
+    | 'OTP_REISSUED';
+  title: string;
+  message: string;
+  is_acknowledged: boolean;
+  created_at: string;
+}
+
 export interface OrderSummary {
   id: string;
   order_number: string;
@@ -166,6 +181,7 @@ export interface OrderSummary {
     | 'CANCELLED';
   requires_pharmacist_approval: boolean;
   is_rx_on_hold?: boolean;
+  post_dispatch_hold?: boolean;
   rx_hold_reason?: string | null;
   payment_method: 'COD' | 'TEST_ONLINE';
   payment_status: 'PENDING' | 'SIMULATED_PAID' | 'COD_COLLECTED';
@@ -180,11 +196,18 @@ export interface OrderSummary {
 export interface OrderDetail extends OrderSummary {
   delivery_code?: string | null;
   otp_used?: boolean;
+  otp_attempts?: number;
+  otp_reissued_at?: string | null;
+  otp_reissue_reason?: string | null;
   pharmacist_note?: string | null;
   rider_name?: string | null;
   rider_phone?: string | null;
   rx_is_latest?: boolean | null;
   latest_prescription_id?: string | null;
+  rx_hold_reviewed_at?: string | null;
+  rx_hold_review_note?: string | null;
+  cancelled_at?: string | null;
+  cancellation_reason?: string | null;
 }
 
 export interface OrderLineItem {
@@ -214,10 +237,34 @@ export interface PharmacistOrderItem extends OrderSummary {
   rx_is_latest: boolean | null;
   rx_doctor_reg: string | null;
   rx_doctor_name: string | null;
+  latest_prescription_id?: string | null;
+  latest_rx_version?: number | null;
+  otp_attempts: number;
+  otp_reissued_at?: string | null;
+  otp_reissue_reason?: string | null;
+  rx_hold_reviewed_at?: string | null;
+  rx_hold_review_note?: string | null;
   rider_user_id: string | null;
   rider_name: string | null;
   pharmacist_note: string | null;
   items: OrderLineItem[];
+}
+
+export interface AdminOrderSummary {
+  id: string;
+  order_number: string;
+  status: string;
+  is_rx_on_hold: boolean;
+  post_dispatch_hold: boolean;
+  otp_attempts: number;
+  otp_reissued_at: string | null;
+  otp_reissue_reason: string | null;
+  payment_method: 'COD' | 'TEST_ONLINE';
+  payment_status: string;
+  total_inr: string;
+  patient_name: string;
+  rider_name: string | null;
+  created_at: string;
 }
 
 export interface RiderUserSummary {
@@ -237,6 +284,9 @@ export interface RiderOrderSummary {
   payment_status: 'PENDING' | 'SIMULATED_PAID' | 'COD_COLLECTED';
   total_inr: string;
   otp_attempts: number;
+  is_rx_on_hold?: boolean;
+  post_dispatch_hold?: boolean;
+  hold_notice?: string | null;
   dispatched_at: string | null;
   delivered_at: string | null;
   created_at: string;
@@ -504,7 +554,15 @@ export const api = {
     }),
   getOrders: () => request<{ orders: OrderSummary[] }>('/api/orders'),
   getOrder: (id: string) =>
-    request<{ order: OrderDetail; items: OrderLineItem[] }>(`/api/orders/${id}`),
+    request<{ order: OrderDetail; items: OrderLineItem[]; alerts: OrderAlertItem[] }>(`/api/orders/${id}`),
+  cancelOrder: (id: string, reason?: string) =>
+    request<{
+      order: { id: string; order_number: string; status: string; cancelled_at: string };
+      latestPrescriptionId: string | null;
+    }>(`/api/orders/${id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason })
+    }),
   payTestOrder: (id: string) =>
     request<{ order: { id: string; payment_status: string }; simulated: boolean }>(
       `/api/orders/${id}/pay-test`,
@@ -519,7 +577,21 @@ export const api = {
       { method: 'POST', body: JSON.stringify(payload) }
     ),
   getPharmacistRiders: () => request<{ riders: RiderUserSummary[] }>('/api/pharmacist/riders'),
-  getPharmacistOrders: () => request<{ orders: PharmacistOrderItem[] }>('/api/pharmacist/orders'),
+  getPharmacistOrders: () =>
+    request<{ orders: PharmacistOrderItem[]; alerts: OrderAlertItem[] }>('/api/pharmacist/orders'),
+  reviewPostDispatchHold: (
+    orderId: string,
+    payload: { decision: 'CLEAR_FOR_DELIVERY' | 'RECALL_REJECT'; note: string }
+  ) =>
+    request<{ order: Record<string, unknown> }>(`/api/pharmacist/orders/${orderId}/review-hold`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  reissuePharmacistOtp: (orderId: string, reason: string) =>
+    request<{ order: Record<string, unknown> }>(`/api/pharmacist/orders/${orderId}/reissue-otp`, {
+      method: 'POST',
+      body: JSON.stringify({ reason })
+    }),
   getOrderSubstitutes: (orderId: string) =>
     request<{ substitutesByItem: Record<string, MedicineItem[]> }>(
       `/api/pharmacist/orders/${orderId}/substitutes`
@@ -558,6 +630,12 @@ export const api = {
     }),
   getAdminDoctors: () => request<{ doctors: AdminDoctorItem[] }>('/api/admin/doctors'),
   getAdminUsers: () => request<{ users: AdminUserItem[] }>('/api/admin/users'),
+  getAdminOrders: () => request<{ orders: AdminOrderSummary[] }>('/api/admin/orders'),
+  reissueAdminOtp: (orderId: string, reason: string) =>
+    request<{ order: Record<string, unknown> }>(`/api/admin/orders/${orderId}/reissue-otp`, {
+      method: 'POST',
+      body: JSON.stringify({ reason })
+    }),
   getAdminAuditLogs: () => request<{ logs: AuditLogItem[] }>('/api/admin/audit-logs'),
   verifyDoctor: (
     userId: string,
