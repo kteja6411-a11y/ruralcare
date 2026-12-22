@@ -2,6 +2,14 @@
 
 Simple, accessible, free-and-open-source telemedicine and medicine delivery web application designed for rural India.
 
+## Live Demo
+
+- **URL:** https://ruralcare-demo.onrender.com
+- Uses **fake data only** (`Demo Mode — Fake data only`; synthetic accounts, doctors, medicines, and simulated flows).
+- Hosted on Render Free Tier and **takes up to a minute to wake** after inactivity.
+- Video/audio calls use STUN with **no TURN relay** (plus a clearly labeled simulated demo fallback).
+- The Free PostgreSQL **database expires on January 21, 2027**.
+
 > **Important Demo Disclaimer:** Every account, doctor, registration number (`DEMO-...`), medicine, order, and payment shown in this app is synthetic **(Demo)** data. Simulated capabilities (**Payment Test Mode**, **Simulated Demo Call stream**, **Call 108** web prompt, and **Call Rider** web prompt) are explicitly labeled. The **`Demo Mode — Fake data only`** badge remains visible in both development and production builds.
 
 ---
