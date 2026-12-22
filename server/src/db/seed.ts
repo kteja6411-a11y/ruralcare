@@ -5,7 +5,7 @@ import { pool } from './pool.js';
 
 const __filename = fileURLToPath(import.meta.url);
 
-export const DEMO_PASSWORD = 'Demo@RuralCare1';
+export const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'Demo@RuralCare1';
 
 interface SeedUser {
   fullName: string;
@@ -96,6 +96,7 @@ export async function runSeed(): Promise<void> {
          ON CONFLICT (email) DO UPDATE SET
            full_name = EXCLUDED.full_name,
            phone = EXCLUDED.phone,
+           password_hash = EXCLUDED.password_hash,
            role = EXCLUDED.role,
            is_demo = TRUE
          RETURNING id`,

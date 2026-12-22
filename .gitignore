@@ -3,6 +3,9 @@ dist/
 build/
 .env
 .env.local
+.env.*.local
+*.pem
+*.key
 uploads/
 private_uploads/
 server/private_uploads/
@@ -10,4 +13,7 @@ server/private_uploads/
 *.log
 coverage/
 .playwright-report/
+playwright-report/
+blob-report/
+playwright/.cache/
 test-results/

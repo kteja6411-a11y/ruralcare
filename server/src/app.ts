@@ -1,7 +1,10 @@
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
+import fs from 'fs';
 import helmet from 'helmet';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { env } from './config/env.js';
 import { pool } from './db/pool.js';
 import { attachUser } from './middleware/auth.js';
@@ -20,8 +23,16 @@ import { riderRouter } from './routes/rider.routes.js';
 import { safetyRouter } from './routes/safety.routes.js';
 import { uploadsRouter } from './routes/uploads.routes.js';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
+
+  const allowedOrigins = env.CLIENT_ORIGIN.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
 
   app.use(
     helmet({
@@ -30,14 +41,23 @@ export function createApp() {
           ...helmet.contentSecurityPolicy.getDefaultDirectives(),
           'script-src': ["'self'", "'wasm-unsafe-eval'"],
           'worker-src': ["'self'", 'blob:'],
-          'img-src': ["'self'", 'data:', 'blob:']
+          'img-src': ["'self'", 'data:', 'blob:'],
+          'connect-src': ["'self'", 'https:', 'wss:', 'ws:']
         }
       }
     })
   );
   app.use(
     cors({
-      origin: env.CLIENT_ORIGIN,
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+          callback(null, true);
+          return;
+        }
+        const err = new Error('CORS origin not allowed') as Error & { status?: number };
+        err.status = 403;
+        callback(err);
+      },
       credentials: true
     })
   );
@@ -48,7 +68,7 @@ export function createApp() {
   app.get('/api/health', async (_req, res, next) => {
     try {
       await pool.query('SELECT 1');
-      res.json({ status: 'ok', database: 'connected', phase: 5, mode: 'demo' });
+      res.json({ status: 'ok', database: 'connected', phase: 6, mode: 'demo' });
     } catch (err) {
       next(err);
     }
@@ -68,6 +88,24 @@ export function createApp() {
   app.use('/api/pharmacist', pharmacistRouter);
   app.use('/api/rider', riderRouter);
   app.use('/api/admin', adminRouter);
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API route not found' });
+  });
+
+  // Serve built React SPA when present (production / unified Render web service)
+  const clientDistDir = path.resolve(__dirname, '../../client/dist');
+  const clientIndexHtml = path.join(clientDistDir, 'index.html');
+  if (fs.existsSync(clientIndexHtml)) {
+    app.use(express.static(clientDistDir));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
+        next();
+        return;
+      }
+      res.sendFile(clientIndexHtml);
+    });
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'API route not found' });

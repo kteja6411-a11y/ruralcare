@@ -45,11 +45,22 @@ const languageSchema = z.object({
   language: z.enum(['en', 'hi', 'te', 'ta', 'ml', 'kn'])
 });
 
-function setSessionCookie(res: import('express').Response, token: string): void {
+function isHttpsRequest(req: import('express').Request): boolean {
+  return (
+    env.NODE_ENV === 'production' &&
+    (req.secure || req.headers['x-forwarded-proto'] === 'https')
+  );
+}
+
+function setSessionCookie(
+  req: import('express').Request,
+  res: import('express').Response,
+  token: string
+): void {
   res.cookie(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: env.NODE_ENV === 'production',
+    secure: isHttpsRequest(req),
     maxAge: 7 * 24 * 60 * 60 * 1000,
     path: '/'
   });
@@ -121,7 +132,7 @@ authRouter.post('/register', authLimiter, async (req, res, next) => {
     });
 
     const token = signSessionToken({ sub: user.id, role: 'patient' });
-    setSessionCookie(res, token);
+    setSessionCookie(req, res, token);
 
     res.status(201).json({
       user: {
@@ -204,7 +215,7 @@ authRouter.post('/login', authLimiter, async (req, res, next) => {
     }
 
     const token = signSessionToken({ sub: row.id, role: row.role });
-    setSessionCookie(res, token);
+    setSessionCookie(req, res, token);
 
     await recordAudit({
       actorUserId: row.id,
@@ -232,7 +243,12 @@ authRouter.post('/login', authLimiter, async (req, res, next) => {
 });
 
 authRouter.post('/logout', (req, res) => {
-  res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isHttpsRequest(req),
+    path: '/'
+  });
   res.json({ ok: true });
 });
 

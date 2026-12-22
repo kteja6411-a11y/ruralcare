@@ -8,13 +8,19 @@
     "db:down": "docker compose down",
     "db:migrate": "npm --prefix server run db:migrate",
     "db:seed": "npm --prefix server run db:seed",
+    "db:migrate:prod": "node server/dist/db/migrate.js",
+    "db:seed:prod": "node server/dist/db/seed.js",
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
     "dev": "concurrently -n API,WEB -c teal,blue \"npm run dev:server\" \"npm run dev:client\"",
     "build": "npm --prefix server run build && npm --prefix client run build",
-    "test:api": "npm --prefix server test"
+    "start": "node server/dist/index.js",
+    "test:api": "npm --prefix server test",
+    "test:e2e": "npx playwright test"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "concurrently": "^9.1.2"
   }
 }

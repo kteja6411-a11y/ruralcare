@@ -17,7 +17,9 @@ export async function runMigrations(): Promise<void> {
       );
     `);
 
-    const migrationsDir = path.resolve(__dirname, 'migrations');
+    const distMigrationsDir = path.resolve(__dirname, 'migrations');
+    const srcMigrationsDir = path.resolve(__dirname, '../../src/db/migrations');
+    const migrationsDir = fs.existsSync(distMigrationsDir) ? distMigrationsDir : srcMigrationsDir;
     const files = fs
       .readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
